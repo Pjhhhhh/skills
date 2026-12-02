@@ -1,5 +1,3 @@
-# @author Pjh：用真实CLI和hook输入回放记录处理。
-
 import argparse
 import copy
 import json
@@ -18,12 +16,10 @@ PROJECT = Path(__file__).resolve().parents[1]
 
 
 def save(path: Path, value: dict) -> None:
-    """保留输入与输出，便于独立重放。@author Pjh"""
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 
 
 def request_alias(c: dict, j: dict, artifact: Path, mode: str, channel: str = 'criteria') -> None:
-    """复现同一原请求换路径后的证据冒用，链接留在本例目录供重放。@author Pjh"""
     request = Path(c['request_artifact'])
     if mode == 'alias':
         alias = str(request.parent) + '/./' + request.name
@@ -44,17 +40,14 @@ def request_alias(c: dict, j: dict, artifact: Path, mode: str, channel: str = 'c
 
 
 class Replay:
-    """保存一轮回放的脚本位置、产物目录与断言。@author Pjh"""
 
     def __init__(self, script: Path, run: Path) -> None:
-        """接收本轮脚本路径与独立产物目录。@author Pjh"""
         self.script = script
         self.run = run
         self.results = []
 
     def call(self, label: str, args: list[Union[str, Path]], stdin: Optional[str] = None,
              script: Optional[Path] = None, expected_codes: Optional[set[int]] = None) -> tuple:
-        """共用真实调用、原始日志与解析，独立安装显式选择脚本和预期退出码。@author Pjh"""
         command = [sys.executable, str(script or self.script)] + [str(x) for x in args]
         result = subprocess.run(command, input=stdin, capture_output=True, text=True)
         save(self.run / (label + '.json'), {'command': command, 'stdin': stdin,
@@ -67,11 +60,9 @@ class Replay:
         return result.returncode, value
 
     def check(self, label: str, condition: bool) -> None:
-        """累计真实断言，失败保留到本轮报告并使进程非零退出。@author Pjh"""
         self.results.append({'case': label, 'pass': bool(condition)})
 
     def scenario(self, name: str, edit: FixtureEdit = None) -> tuple:
-        """为每个案例创建独立输入与文件。@author Pjh"""
         folder = self.run / name
         folder.mkdir()
         artifact = folder / '实际工件.txt'
@@ -110,7 +101,6 @@ class Replay:
 
     def score_case(self, name: str, edit: FixtureEdit, code: int, status: Optional[str] = None,
                    expected_actions: Optional[set[str]] = None) -> tuple:
-        """通过真实 score 调用核对本例状态及原下一动作。@author Pjh"""
         cp, jp, artifact = self.scenario(name, edit)
         rc, report = self.call(name, ['score', cp, jp])
         self.check(name, rc == code and (status is None or report.get('status') == status))
@@ -123,7 +113,6 @@ class Replay:
 
 
 def run_score(replay: Replay) -> tuple:
-    """核验记录检查及报告隔离，不登记门禁或复制安装目录。@author Pjh"""
     call, check = replay.call, replay.check
     scenario, score_case = replay.scenario, replay.score_case
 
@@ -157,7 +146,6 @@ def run_score(replay: Replay) -> tuple:
     score_case('v3记录仍可读取', lambda c, j, a: c.update(schema_version=3), 0, 'pass')
 
     def missing(c: dict, j: dict, artifact: Path) -> None:
-        """声明尚未创建的文件，用于验证缺失状态。@author Pjh"""
         path = str(artifact.parent / '未生成工件.txt')
         c['artifacts'].append(path)
         save(artifact.parent / 'contract.json', c)
@@ -196,7 +184,6 @@ def run_score(replay: Replay) -> tuple:
     score_case('真实性未验证保留动作', lambda c, j, a: (j['integrity'].update(status='unverified'),
                j['next_actions'].append({'id': 'integrity', 'action': '补取实际真实性核查证据'})), 1, 'partial', {'integrity'})
 
-    # 黑盒失败输入覆盖证据冒用、真实性缺口及主张依据不成立的情形。
     score_case('原要求冒充完成证据', lambda c, j, a: j['criteria'][0].update(evidence=[c['request_artifact']]), 1, 'partial', {'C1'})
     score_case('真实性通过无核查证据', lambda c, j, a: j['integrity'].update(evidence=[]), 1, 'partial', {'integrity'})
     score_case('推断冒充事实', lambda c, j, a: j['claims'][0].update(basis='inferred'), 1, 'fail')
@@ -240,7 +227,6 @@ def run_score(replay: Replay) -> tuple:
         score_case('主张ID与动作冲突-' + identifier, lambda c, j, a, identifier=identifier: j['claims'][0].update(id=identifier), 2)
     score_case('验收ID与动作冲突', lambda c, j, a: (c['criteria'][0].update(id='scope'), j['criteria'][0].update(id='scope')), 2)
 
-    # 用真实CLI验证不同输入和并发写入的报告隔离。
     cp2, jp2, art2 = scenario('报告目录隔离')
     rc, first = call('记录隔离-首次验收', ['score', cp2, jp2])
     report_file = cp2.parent / 'work-eval-score.json'
@@ -253,7 +239,6 @@ def run_score(replay: Replay) -> tuple:
     lock.mkdir()
     rc, _ = call('记录隔离-忙目录', ['score', cp2, jp2])
     check('写锁阻止混写且不改原报告', rc == 2 and report_file.read_bytes() == original_report and lock.is_dir())
-    # 本例自己创建的空锁已完成用途，只移除这个明确的空目录。
     lock.rmdir()
     rc, _ = call('记录隔离-同一输入顺序重验', ['score', cp2, jp2])
     check('同一输入顺序重验可用', rc == 0 and not lock.exists())
@@ -262,7 +247,6 @@ def run_score(replay: Replay) -> tuple:
     return success
 
 def run_hook(replay: Replay, success: Optional[tuple] = None) -> None:
-    """回放门禁隔离与未完成项恢复链，单独运行仅建立必要成功前置。@author Pjh"""
     run = replay.run
     call, check = replay.call, replay.check
     scenario = replay.scenario
@@ -313,7 +297,6 @@ def run_hook(replay: Replay, success: Optional[tuple] = None) -> None:
     foreign['hook_event_name'] = 'Stop'
     check('项目外Stop无拦截', call('项目外Stop', ['hook'], json.dumps(foreign))[1] == {})
 
-    # 连续恢复案例覆盖未识别项、漏列必要项与逐项回修。
     cp, jp, artifact = scenario('历史早停闭环')
     c, j = json.loads(cp.read_text(encoding='utf-8')), json.loads(jp.read_text(encoding='utf-8'))
     request = Path(c['request_artifact'])
@@ -403,12 +386,10 @@ def run_hook(replay: Replay, success: Optional[tuple] = None) -> None:
 
 
 def run_installed(replay: Replay) -> None:
-    """只在本轮任务目录复制技能，核验独立自检和维护门禁拒绝。@author Pjh"""
     run = replay.run
     call, check = replay.call, replay.check
     scenario = replay.scenario
 
-    # 独立安装副本按技能目录复制，维护范围按真实根标记验证。
     installed = run / 'installed' / 'work-eval'
     shutil.copytree(replay.script.parent.parent, installed)
     installed_script = installed / 'scripts/work_eval.py'
@@ -431,8 +412,7 @@ def run_installed(replay: Replay) -> None:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    """按所选分组创建运行上下文，默认执行全部回放。@author Pjh"""
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='用真实CLI和hook输入回放记录处理。')
     parser.add_argument('--suite', choices=['all', 'score', 'hook', 'installed'], default='all',
                         help='选择回放分组；默认 all 执行全部既有案例')
     args = parser.parse_args(argv)

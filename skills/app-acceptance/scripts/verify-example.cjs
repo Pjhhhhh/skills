@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-/** 用真实浏览器、HTTP、持久记录和 CSV 验证样例与坏例，只回收本次进程。 @author Pjh */
 'use strict';
 
 const assert = require('node:assert/strict');
@@ -9,7 +8,6 @@ const { spawn, spawnSync } = require('node:child_process');
 const { isDeepStrictEqual } = require('node:util');
 const { forEachRequired } = require('./required-collection.cjs');
 
-/** 在产生输出前核对调用参数，帮助只读取入口。 @author Pjh */
 function options(argv) {
     if (argv.length === 1 && argv[0] === '--help') {
         console.log('用法：node verify-example.cjs --output <新的绝对目录> --playwright-module <已有模块绝对路径> [--case healthy|missing-header|lost-write|wrong-record-id|all]');
@@ -32,7 +30,6 @@ function options(argv) {
 
 const writeJSON = (file, value) => fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n', { flag: 'wx' });
 
-/** 通过子进程首行就绪消息取得动态端口，启动失败保持原错误。 @author Pjh */
 async function startServer(folder, mode) {
     const child = spawn('python3', [path.join(__dirname, '../assets/example-app/server.py'), '--data-dir', path.join(folder, 'data'), '--mode', mode, '--port', '0'], { env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
     const log = fs.createWriteStream(path.join(folder, 'server.log'), { flags: 'wx' });
@@ -56,7 +53,6 @@ async function startServer(folder, mode) {
     return { child, ready };
 }
 
-/** 使用本次持有的句柄停止服务，并验证监听已关闭。 @author Pjh */
 async function stopServer(server, url) {
     if (!server) return { stopped: true, started: false };
     const child = server.child;
@@ -76,7 +72,6 @@ async function stopServer(server, url) {
     return { started: true, pid: child.pid, stopped: child.exitCode !== null || child.signalCode !== null, portClosed, exitCode: child.exitCode, signal: child.signalCode };
 }
 
-/** 各模式共享相同业务断言，只有样例服务模式不同。 @author Pjh */
 async function runCase(chromium, output, name, mode) {
     const folder = path.join(output, name);
     fs.mkdirSync(folder);
@@ -90,7 +85,6 @@ async function runCase(chromium, output, name, mode) {
         assert.equal(response.status, 200, `${route}应成功`);
         return JSON.parse(body);
     }
-    /** 按可见行读取单元格，保留编号和名称的对应关系。 @author Pjh */
     async function readPageRecords() {
         const rows = await page.locator('#records-body').getByRole('row').all();
         return Promise.all(rows.map(async row => {
@@ -120,7 +114,6 @@ async function runCase(chromium, output, name, mode) {
         await page.waitForFunction(() => document.querySelector('#load-state')?.dataset.loaded === 'true');
 
         stage = 'required-headers';
-        // 缺全部表头必须在此失败，空数据仍保留两列表头及明确空态。
         const headers = page.locator('thead th');
         result.headerCount = await forEachRequired(headers, '记录列表表头', async element => assert.ok((await element.innerText()).trim()));
         assert.deepEqual(await headers.allTextContents(), ['编号', '记录名称']);
@@ -169,7 +162,6 @@ async function runCase(chromium, output, name, mode) {
         assert.deepEqual(result.csvRecords, [created]);
         result.checks.push('实际下载CSV并解析全部记录及特殊字符');
 
-        // 核完独立读回与导出再判定页面结果，才能证明错号只出现在显示层。
         stage = 'page-record-identity';
         const expectedPageRecords = [[created.id, created.name]];
         assert.deepEqual(
@@ -213,7 +205,6 @@ async function runCase(chromium, output, name, mode) {
     return result;
 }
 
-/** 分别记录实际场景终态与预期坏例检出，环境失败始终不能通过自检。 @author Pjh */
 async function main() {
     const args = options(process.argv.slice(2));
     if (!args) return;

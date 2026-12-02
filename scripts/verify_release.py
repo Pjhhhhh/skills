@@ -1,4 +1,3 @@
-# @author Pjh
 import argparse
 import json
 import re
@@ -7,7 +6,6 @@ from urllib.parse import unquote, urlsplit
 
 
 def main():
-    """按实际根目录解析清单与链接，先拒绝越界再读取文件，输出可保存的检查结果。@author Pjh"""
     parser = argparse.ArgumentParser(description='核对发布清单文件及 Markdown 本地文件引用。')
     parser.add_argument('--root', required=True, type=Path, help='被检查的源码根目录')
     parser.add_argument('--manifest', required=True, type=Path, help='发布清单；相对路径按 root 解析')

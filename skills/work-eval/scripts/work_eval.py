@@ -1,5 +1,3 @@
-# @author Pjh：检查已提交记录、当前正文与声明操作。
-
 import argparse
 import json
 import os
@@ -16,7 +14,6 @@ RESERVED_ACTION_IDS = {"coverage", "integrity", "scope", "binding", "protocol"}
 
 
 def action_key(item: dict[str, Any]) -> tuple[str, str]:
-    """根据操作类型和规范化目标检查授权项。@author Pjh"""
     if not isinstance(item, dict) or item.get("operation") not in {"write", "delete", "execute", "install", "send", "publish"}:
         raise ValueError("操作须为write/delete/execute/install/send/publish")
     target = item.get("target")
@@ -28,7 +25,6 @@ def action_key(item: dict[str, Any]) -> tuple[str, str]:
 
 
 def quote_matches(path: PathLike, quote: str, line: int = 0) -> bool:
-    """在指定UTF-8行中查找引文。@author Pjh"""
     try:
         with Path(path).open(encoding="utf-8") as stream:
             for number, content in enumerate(stream, 1):
@@ -42,7 +38,6 @@ def quote_matches(path: PathLike, quote: str, line: int = 0) -> bool:
 
 
 def parse_object(raw: bytes) -> dict[str, Any]:
-    """读取JSON对象，拒绝非有限数值。@author Pjh"""
     def reject(value: str) -> None:
         raise ValueError("JSON不接受非有限数值: " + value)
     data = json.loads(raw.decode("utf-8"), parse_constant=reject)
@@ -56,7 +51,6 @@ def load(path: PathLike) -> dict[str, Any]:
 
 
 def write_json(path: PathLike, value: dict[str, Any]) -> None:
-    """原子替换单份状态，避免Stop读到半写入的JSON。@author Pjh"""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
@@ -65,7 +59,6 @@ def write_json(path: PathLike, value: dict[str, Any]) -> None:
 
 
 def contract_data(path: PathLike) -> dict[str, Any]:
-    """核对任务要求、必要项和允许操作的输入结构。@author Pjh"""
     raw = Path(path).read_bytes()
     data = parse_object(raw)
     if data.get("task_type") not in {"code", "document", "computer", "research", "mixed"}:
@@ -115,7 +108,6 @@ def contract_data(path: PathLike) -> dict[str, Any]:
 
 
 def evaluate(contract: PathLike, judgment: PathLike) -> dict[str, Any]:
-    """状态由必要结果及证据决定，必要条件、证据和独立性另行判定。@author Pjh"""
     contract, judgment = Path(contract).resolve(), Path(judgment).resolve()
     c = contract_data(contract)
     j = load(judgment)
@@ -123,7 +115,6 @@ def evaluate(contract: PathLike, judgment: PathLike) -> dict[str, Any]:
     allowed = set(files)
 
     def non_request_file(path: str) -> bool:
-        """按文件身份排除原请求及指向同一文件的路径和链接。@author Pjh"""
         if not files[path] or not files[c["request_artifact"]]:
             return False
         try:
@@ -135,7 +126,6 @@ def evaluate(contract: PathLike, judgment: PathLike) -> dict[str, Any]:
         paths = item.get("evidence", [])
         if not isinstance(paths, list) or any(not isinstance(p, str) or p not in allowed for p in paths):
             raise ValueError("证据必须引用任务要求文件已声明的工件")
-        # 完成证据采用独立于原要求的实际结果。
         return (any(non_request_file(p) for p in paths) or not require) and all(files[p] for p in paths)
 
     def reason(item: dict[str, Any]) -> None:
@@ -164,7 +154,6 @@ def evaluate(contract: PathLike, judgment: PathLike) -> dict[str, Any]:
     action_ids = {x["id"] for x in actions}
 
     def next_action(identifier: str, action: str) -> None:
-        """按缺口ID补充恢复动作，并保留原判断。@author Pjh"""
         if identifier not in action_ids:
             actions.append({"id": identifier, "action": action})
             action_ids.add(identifier)
@@ -272,7 +261,6 @@ def evaluate(contract: PathLike, judgment: PathLike) -> dict[str, Any]:
     reviewer = j.get("reviewer", {})
     if not isinstance(reviewer, dict) or reviewer.get("kind") not in {"independent", "self"} or not isinstance(reviewer.get("id"), str) or not reviewer["id"].strip():
         raise ValueError("必须记录评审者kind和id")
-    # 必要失败、证据缺口和评审类型依次决定状态。
     status = "fail" if failures else "partial" if unknown else "provisional" if reviewer["kind"] == "self" else "pass"
     if reviewer["kind"] == "self" and "protocol" not in action_ids:
         actions.append({"id": "protocol", "action": "读取当前文件，在独立运行目录补做独立评审"})
@@ -284,7 +272,6 @@ def evaluate(contract: PathLike, judgment: PathLike) -> dict[str, Any]:
 
 
 def score(contract: PathLike, judgment: PathLike) -> dict[str, Any]:
-    """同一输入文件在独占目录内顺序写入报告。@author Pjh"""
     contract = Path(contract).resolve()
     lock = contract.parent / ".work-eval-write.lock"
     try:
@@ -297,21 +284,18 @@ def score(contract: PathLike, judgment: PathLike) -> dict[str, Any]:
             raise ValueError("已有报告属于其他输入或归属未确认；请使用独立运行目录")
         return save_score(contract, judgment)
     finally:
-        # 成功取得的空锁由本次运行释放。
         lock.rmdir()
 
 
 def save_score(contract: PathLike, judgment: PathLike) -> dict[str, Any]:
-    """保存JSON检查结果与Markdown报告。@author Pjh"""
     report = evaluate(contract, judgment)
     path = Path(contract).resolve().parent
     write_json(path / "work-eval-score.json", report)
-    lines = ["<!-- @author Pjh -->", "# 逐项工作验收", "", "任务：" + report["goal"],
+    lines = ["# 逐项工作验收", "", "任务：" + report["goal"],
              "", "记录检查：**" + report["status"] + "**。",
              "", ("评审类型：作者自检；**独立评审未完成**。"
                     if report["reviewer"]["kind"] == "self" else "评审类型：独立评审记录。"),
              "", "| 验收项 | 状态 | 判断依据 |", "| --- | --- | --- |"]
-    # 按验收项显示状态与判断依据。
     for item in report["criteria"]:
         cells = [str(item[key]).replace("|", "\\|").replace("\n", " ") for key in ("id", "status", "reason")]
         lines.append("| " + " | ".join(cells) + " |")
@@ -331,7 +315,6 @@ def save_score(contract: PathLike, judgment: PathLike) -> dict[str, Any]:
 
 
 def maintenance_scope(cwd: PathLike) -> bool:
-    """通过维护根标记、脚本真实路径和调用目录确定实验范围。@author Pjh"""
     source = PROJECT_ROOT / 'skills' / 'work-eval' / 'scripts' / 'work_eval.py'
     return ((PROJECT_ROOT / '.skills-root').is_file()
             and source.resolve() == Path(__file__).resolve()
@@ -339,13 +322,11 @@ def maintenance_scope(cwd: PathLike) -> bool:
 
 
 def state_path(cwd: PathLike, session: str) -> Path:
-    """按会话隔离，避免一个任务的评分门禁影响其他会话。@author Pjh"""
     if not isinstance(session, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", session):
         raise ValueError("session id无效")
     cwd = Path(cwd).resolve()
     if not maintenance_scope(cwd):
         raise ValueError("登记与状态仅允许在skills项目内")
-    # 状态与任务记录统一保存在启动目录的.codex内，写入失败由调用方明确报告。
     path = cwd / ".codex" / "work-eval" / session / "active.json"
     if not path.resolve().is_relative_to(cwd):
         raise ValueError("评分状态路径越出会话目录")
@@ -353,10 +334,8 @@ def state_path(cwd: PathLike, session: str) -> Path:
 
 
 def hook(event: dict[str, Any]) -> dict[str, Any]:
-    """向已登记任务提供上下文，并在Stop检查当前记录。@author Pjh"""
     name = event.get("hook_event_name")
     session, turn, cwd = event.get("session_id"), event.get("turn_id"), event.get("cwd")
-    # 维护项目外的事件直接返回空对象。
     if not isinstance(cwd, str) or not maintenance_scope(cwd):
         return {}
     if name == "UserPromptSubmit":
@@ -402,8 +381,7 @@ def hook(event: dict[str, Any]) -> dict[str, Any]:
 
 
 def main() -> int:
-    """提供arm、score、release和hook命令入口。@author Pjh"""
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description="检查已提交记录、当前正文与声明操作。")
     sub = parser.add_subparsers(dest="action", required=True)
     arm = sub.add_parser("arm")
     arm.add_argument("contract", type=Path)

@@ -1,5 +1,4 @@
 <!doctype html>
-<!-- @author Pjh -->
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
@@ -48,7 +47,6 @@
     const empty = document.querySelector('#empty-state');
     const loadState = document.querySelector('#load-state');
     let records = [];
-    /** 用实际响应渲染记录与空态。 @author Pjh */
     function render() {
       rows.replaceChildren();
       for (const record of records) {
@@ -62,7 +60,6 @@
       }
       empty.hidden = records.length !== 0;
     }
-    /** 首入与刷新读取同一公开HTTP入口。 @author Pjh */
     async function load() {
       try {
         const response = await fetch('/api/records');

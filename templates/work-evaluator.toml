@@ -1,4 +1,3 @@
-# @author Pjh：供局部宿主适配使用。
 name = "work-evaluator"
 description = "明确需要独立复核时，只读核对原始要求、范围和实际终态。"
 sandbox_mode = "read-only"

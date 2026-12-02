@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""提供真实HTTP记录与CSV样例，数据和请求审计仅写入指定新目录。 @author Pjh"""
 
 import argparse
 import csv
@@ -16,8 +15,7 @@ VERSION = "app-acceptance-example-v1"
 
 
 def main():
-    """绑定本机动态端口，按场景模拟表头缺失、持久化丢失或页面编号错误。 @author Pjh"""
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description="提供真实HTTP记录与CSV样例，数据和请求审计仅写入指定新目录。")
     parser.add_argument("--data-dir", required=True, type=Path)
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--mode", choices=["healthy", "missing-header", "lost-write", "wrong-record-id"], default="healthy")
@@ -39,12 +37,10 @@ def main():
         )
 
     class Handler(BaseHTTPRequestHandler):
-        """使用同一公开契约记录实际请求，控制模式只在启动记录中披露。 @author Pjh"""
         def log_message(self, format_string, *values):
             pass
 
         def respond(self, status, content, content_type="application/json; charset=utf-8", body=None, attachment=False):
-            """发送真实响应，并在指定目录保留请求审计。 @author Pjh"""
             if isinstance(content, (dict, list)):
                 content = json.dumps(content, ensure_ascii=False)
             payload = content.encode("utf-8")
@@ -59,7 +55,6 @@ def main():
                 stream.write(json.dumps({"method": self.command, "path": self.path, "status": status, "body": body}, ensure_ascii=False) + "\n")
 
         def do_GET(self):
-            """读取当前记录或实际CSV，健康接口只报告版本和进程。 @author Pjh"""
             route = urlsplit(self.path).path
             if route in {"/", "/index.html"}:
                 self.respond(200, html, "text/html; charset=utf-8")
@@ -77,7 +72,6 @@ def main():
                 self.respond(404, {"error": "资源不存在"})
 
         def do_POST(self):
-            """校验新增输入，健康模式在成功响应前完成持久写入。 @author Pjh"""
             if urlsplit(self.path).path != "/api/records":
                 self.respond(404, {"error": "资源不存在"})
                 return

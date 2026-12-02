@@ -1,4 +1,3 @@
-<!-- @author Pjh -->
 # 验收功能入口
 
 `score` 检查任务要求与评审记录，报告具体缺口。按[输入协议](record-checking-protocol.md)准备 schema 4 输入、当前工件和来源正文。

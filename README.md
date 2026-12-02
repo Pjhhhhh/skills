@@ -1,4 +1,3 @@
-<!-- @author Pjh -->
 # skills
 
 面向代码开发、文档、电脑操作和资料研究的 Agent 技能，包含 `work-eval`、`doc-maintenance` 和 `app-acceptance`，均可独立安装和使用。

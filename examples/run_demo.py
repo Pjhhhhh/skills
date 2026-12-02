@@ -1,5 +1,3 @@
-# @author Pjh：生成合成自检与正文来源失效示例。
-
 import json
 import subprocess
 import sys
@@ -8,12 +6,10 @@ from pathlib import Path
 
 
 def save(path, value):
-    """保留精确输入和命令结果供读者核对。@author Pjh"""
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 
 
 def main():
-    """在独立目录执行真实评分CLI，只接受约定的未完成状态。@author Pjh"""
     source = Path(__file__).resolve().parents[1]
     run = Path.cwd() / '.codex' / 'verification' / ('demo-' + datetime.now().strftime('%Y%m%d-%H%M%S-%f'))
     run.mkdir(parents=True)

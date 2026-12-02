@@ -1,4 +1,3 @@
-<!-- @author Pjh -->
 # 领域文档
 
 本项目采用 single-context 布局：领域词汇位于根目录 `GLOSSARY.md`，架构决策位于 `docs/adr/`。

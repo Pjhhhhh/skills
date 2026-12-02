@@ -1,4 +1,3 @@
-<!-- @author Pjh -->
 # skills 技能维护
 
 本项目维护可独立安装的 Agent 技能 `work-eval`、`doc-maintenance`、`app-acceptance` 及相关源码和说明。维护者本机通过 `~/.agents/skills/` 下的同名链接使用这三项技能。规则适用于以项目根目录或其子目录为工作区的新建、恢复及继续中的会话。项目根由 `.skills-root` 标记；规则、技能和脚本路径均相对项目根解释。
