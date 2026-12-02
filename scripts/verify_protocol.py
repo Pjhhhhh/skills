@@ -134,7 +134,7 @@ def run_score(replay: Replay) -> tuple:
     self_review = score_case('自评分', lambda c, j, a: j['reviewer'].update(kind='self'), 1, 'provisional', {'protocol'})
     self_markdown = (self_review[0].parent / 'work-eval-score.md').read_text(encoding='utf-8')
     check('自检报告明确独立评审未完成', '独立评审未完成' in self_markdown and '必要项证据缺口' in self_markdown)
-    check('自检自动提示补审', any(x['id'] == 'protocol' and '独立评审' in x['action'] for x in self_review[3]['next_actions']))
+    check('自检自动提示补审与重登记条件', any(x['id'] == 'protocol' and '独立评审' in x['action'] and 'arm' in x['action'] for x in self_review[3]['next_actions']))
     self_failure = score_case('自检失败优先', lambda c, j, a: (j['reviewer'].update(kind='self'), j['criteria'][0].update(status='fail')), 1, 'fail', {'C1', 'protocol'})
     self_unknown = score_case('自检未知优先', lambda c, j, a: (j['reviewer'].update(kind='self'), j['criteria'][0].update(status='unverified')), 1, 'partial', {'C1', 'protocol'})
     check('自检失败未知也显示评审缺口', all('独立评审未完成' in (x[0].parent / 'work-eval-score.md').read_text(encoding='utf-8') for x in (self_failure, self_unknown)))
@@ -301,6 +301,8 @@ def run_hook(replay: Replay, success: Optional[tuple] = None) -> None:
     for field, value in [('session_id', 'other-session'), ('turn_id', 'other-turn')]:
         different = dict(event, **{field: value})
         check('隔离-' + field, call('隔离-' + field, ['hook'], json.dumps(different))[1] == {})
+    check('未登记点号session返回空对象', call('未登记点号session', ['hook'], json.dumps({'hook_event_name': 'UserPromptSubmit', 'session_id': 'ses.dot.1', 'turn_id': 't1', 'cwd': str(cwd)}))[1] == {})
+    check('缺省session返回空对象', call('缺省session', ['hook'], json.dumps({'hook_event_name': 'Stop', 'turn_id': 't1', 'cwd': str(cwd)}))[1] == {})
     no_score, _, _ = scenario('尚无评分')
     event['turn_id'] = 'turn-2'
     call('登记无评分', ['arm', no_score, '--session', event['session_id'], '--turn', event['turn_id'], '--cwd', cwd])
@@ -322,6 +324,22 @@ def run_hook(replay: Replay, success: Optional[tuple] = None) -> None:
     check('项目外Prompt无注入', call('项目外Prompt', ['hook'], json.dumps(foreign))[1] == {})
     foreign['hook_event_name'] = 'Stop'
     check('项目外Stop无拦截', call('项目外Stop', ['hook'], json.dumps(foreign))[1] == {})
+
+    newdir_cwd = run / '跨目录重评会话'
+    newdir_cwd.mkdir()
+    nd_event = {'hook_event_name': 'Stop', 'session_id': 'new-dir-loop', 'turn_id': 'turn-nd', 'cwd': str(newdir_cwd)}
+    cp_self, jp_self, _ = scenario('跨目录-首轮自检', lambda c, j, a: j['reviewer'].update(kind='self'))
+    call('跨目录-首轮score', ['score', cp_self, jp_self])
+    call('跨目录-首轮arm', ['arm', cp_self, '--session', nd_event['session_id'], '--turn', nd_event['turn_id'], '--cwd', newdir_cwd])
+    nd_block = call('跨目录-首次Stop', ['hook'], json.dumps(nd_event))[1]
+    check('跨目录-阻拦提示包含重arm说明', nd_block.get('decision') == 'block' and 'arm' in nd_block.get('reason', ''))
+    cp_ind, jp_ind, _ = scenario('跨目录-次轮独立评审')
+    call('跨目录-次轮score', ['score', cp_ind, jp_ind])
+    call('跨目录-同轮重arm新目录', ['arm', cp_ind, '--session', nd_event['session_id'], '--turn', nd_event['turn_id'], '--cwd', newdir_cwd])
+    nd_state = json.loads((newdir_cwd / '.codex/work-eval/new-dir-loop/active.json').read_text(encoding='utf-8'))
+    check('跨目录-同轮重arm保留已用续跑次数并更新contract', nd_state['continuations'] == 1 and nd_state['contract'] == str(cp_ind.resolve()))
+    check('跨目录-新目录通过后Stop放行', call('跨目录-完成Stop', ['hook'], json.dumps(nd_event))[1] == {})
+    check('跨目录-旧轮自检报告仍保留provisional', json.loads((cp_self.parent / 'work-eval-score.json').read_text(encoding='utf-8'))['status'] == 'provisional')
 
     cp, jp, artifact = scenario('历史早停闭环')
     c, j = json.loads(cp.read_text(encoding='utf-8')), json.loads(jp.read_text(encoding='utf-8'))
@@ -442,7 +460,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument('--suite', choices=['all', 'score', 'hook', 'installed'], default='all',
                         help='选择回放分组；默认 all 执行全部既有案例')
     args = parser.parse_args(argv)
-    root = Path.cwd() / '.codex' / 'verification'
+    base_dir = Path.cwd().resolve() if Path.cwd().resolve().is_relative_to(PROJECT) else PROJECT
+    root = base_dir / '.codex' / 'verification'
     run = root / ('协议回放-' + datetime.now().strftime('%Y%m%d-%H%M%S-%f'))
     run.mkdir(parents=True)
     replay = Replay(PROJECT / 'skills' / 'work-eval' / 'scripts' / 'work_eval.py', run)

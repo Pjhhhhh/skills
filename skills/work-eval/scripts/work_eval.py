@@ -11,6 +11,7 @@ PathLike = Union[str, Path]
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 RESERVED_ACTION_IDS = {"coverage", "integrity", "scope", "binding", "protocol"}
+SESSION_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
 
 
 def action_key(item: dict[str, Any]) -> tuple[str, str]:
@@ -296,7 +297,7 @@ def evaluate(contract: PathLike, judgment: PathLike) -> dict[str, Any]:
         raise ValueError("必须记录评审者kind和id")
     status = "fail" if failures else "partial" if unknown else "provisional" if reviewer["kind"] == "self" else "pass"
     if reviewer["kind"] == "self" and "protocol" not in action_ids:
-        actions.append({"id": "protocol", "action": "读取当前文件，在独立运行目录补做独立评审"})
+        actions.append({"id": "protocol", "action": "读取当前文件，在独立运行目录补做独立评审；若已启用Stop实验，同轮重新arm新目录contract"})
     return {"schema_version": 4, "contract_path": str(Path(contract).resolve()), "task_id": c["task_id"], "goal": c["goal"], "task_type": c["task_type"],
             "status": status, "required_failures": failures,
             "coverage": coverage, "integrity": integrity, "claims": j.get("claims", []), "scope": j.get("scope"), "next_actions": actions,
@@ -355,7 +356,7 @@ def maintenance_scope(cwd: PathLike) -> bool:
 
 
 def state_path(cwd: PathLike, session: str) -> Path:
-    if not isinstance(session, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", session):
+    if not isinstance(session, str) or not SESSION_ID_RE.fullmatch(session):
         raise ValueError("session id无效")
     cwd = Path(cwd).resolve()
     if not maintenance_scope(cwd):
@@ -369,20 +370,10 @@ def state_path(cwd: PathLike, session: str) -> Path:
 def hook(event: dict[str, Any]) -> dict[str, Any]:
     name = event.get("hook_event_name")
     session, turn, cwd = event.get("session_id"), event.get("turn_id"), event.get("cwd")
-    if not isinstance(cwd, str) or not maintenance_scope(cwd):
-        return {}
-    if name == "UserPromptSubmit":
-        prompt_path = state_path(cwd, session)
-        if not prompt_path.is_file():
-            return {}
-        prompt_state = load(prompt_path)
-        if prompt_state.get("session_id") != session or prompt_state.get("turn_id") != turn or prompt_state.get("release"):
-            return {}
-        return {"hookSpecificOutput": {"hookEventName": name, "additionalContext":
-                "当前是明确登记的work-eval局部实验，仅检查已提交记录与可读取正文；按完整职责、当前用途、已有授权和实际结果执行。"
-                + "当前评分session=" + str(session) + "，turn=" + str(turn) + "，启动cwd=" + str(cwd)
-                + "。Stop只检查已登记任务；失败仍可推进则继续，真实阻碍/用户停止/硬预算保存未完成退出。"}}
-    if name != "Stop" or not isinstance(turn, str) or not cwd:
+    if (name not in {"UserPromptSubmit", "Stop"}
+            or not isinstance(cwd, str) or not cwd or not maintenance_scope(cwd)
+            or not isinstance(session, str) or not SESSION_ID_RE.fullmatch(session)
+            or not isinstance(turn, str) or not turn):
         return {}
     path = state_path(cwd, session)
     if not path.is_file():
@@ -390,6 +381,13 @@ def hook(event: dict[str, Any]) -> dict[str, Any]:
     state = load(path)
     if state.get("session_id") != session or state.get("turn_id") != turn:
         return {}
+    if name == "UserPromptSubmit":
+        if state.get("release"):
+            return {}
+        return {"hookSpecificOutput": {"hookEventName": name, "additionalContext":
+                "当前是明确登记的work-eval局部实验，仅检查已提交记录与可读取正文；按完整职责、当前用途、已有授权和实际结果执行。"
+                + "当前评分session=" + str(session) + "，turn=" + str(turn) + "，启动cwd=" + str(cwd)
+                + "。Stop只检查已登记任务；失败仍可推进则在独立新目录重评并同轮重新arm新contract，真实阻碍/用户停止/硬预算保存未完成退出。"}}
     if state.get("release"):
         return {"systemMessage": "工作验收：未完成退出（" + state["release"]["kind"] + "）。"}
     problem = None
@@ -410,7 +408,8 @@ def hook(event: dict[str, Any]) -> dict[str, Any]:
     state["continuations"] = 1
     write_json(path, state)
     return {"decision": "block", "reason": "AI工作评分门禁：" + problem + "。使用work-eval核对" + state["contract"]
-            + "。必要失败项仍可推进则修复并重评；真实外部阻碍、用户停止或硬预算达到时用release记录未完成原因。"}
+            + "。必要失败项仍可推进则修复并在独立运行目录重评，随后以相同--session/--turn/--cwd重新arm新contract；"
+            + "真实外部阻碍、用户停止或硬预算达到时用release记录未完成原因。"}
 
 
 def main() -> int:

@@ -50,9 +50,9 @@ python3 /维护仓库根/skills/work-eval/scripts/work_eval.py hook
 
 从标准输入传入 JSON 事件。检查 Stop 时，事件使用 `hook_event_name: "Stop"`，并提供与登记状态匹配的 `session_id`、`turn_id` 和 `cwd`。
 
-Stop 重新检查当前记录并比较报告。存在必要缺口且本轮尚未续跑时，返回 `decision: "block"` 并将 `continuations` 设为 `1`。已续跑一次，或事件中的 `stop_hook_active` 为 `true` 时，返回未完成提示，按提示处理具体缺口。
+Stop 重新检查当前记录并比较报告。存在必要缺口且本轮尚未续跑时，返回 `decision: "block"` 并将 `continuations` 设为 `1`；在新的独立运行目录完成修复与重评后，用相同 `--session`、`--turn` 和 `--cwd` 重新 `arm` 新目录的 `contract`（不会重置已用续跑次数）。已续跑一次，或事件中的 `stop_hook_active` 为 `true` 时，若最新绑定记录仍未 `pass`，返回未完成提示，按提示处理具体缺口。
 
-当前记录与报告一致且状态为 `pass` 时，返回 `{}`。会话或轮次未匹配登记状态、以及项目外的事件也返回 `{}`；结合本轮登记、运行位置和报告状态判断结果。接入宿主时，按专项授权配置事件，并使用实际 Stop 事件核验续跑行为。
+当前记录与报告一致且状态为 `pass` 时，返回 `{}`。未登记会话、任意不匹配登记格式的 `session_id`／`turn_id`、以及项目外的事件也返回 `{}`；结合本轮登记、运行位置和报告状态判断结果。接入宿主时，按专项授权配置事件，并使用实际 Stop 事件核验续跑行为。
 
 ## 重放协议
 
