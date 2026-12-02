@@ -5,6 +5,12 @@
     "cases": 193,
     "installed_cases": 6
   },
+  "release": {
+    "passed": true,
+    "entries": 55,
+    "local_links_checked": 232,
+    "anchors_checked": 129
+  },
   "demo": {
     "synthetic": true,
     "results": [
