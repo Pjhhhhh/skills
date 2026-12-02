@@ -45,6 +45,7 @@ docs/README.md
 skills/doc-maintenance/LICENSE.txt
 skills/doc-maintenance/SKILL.md
 skills/doc-maintenance/references/file-editing.md
+skills/doc-maintenance/references/periodic-audit.md
 skills/app-acceptance/SKILL.md
 skills/app-acceptance/LICENSE.txt
 skills/app-acceptance/references/project-integration.md
