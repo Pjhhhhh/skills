@@ -19,8 +19,10 @@ def action_key(item: dict[str, Any]) -> tuple[str, str]:
     target = item.get("target")
     if not isinstance(target, str) or not target.strip():
         raise ValueError("操作target不能为空")
-    if item["operation"] in {"write", "delete"} and (not Path(target).is_absolute() or str(Path(target).resolve()) != target):
-        raise ValueError("文件操作target须为精确的规范化绝对路径")
+    if item["operation"] in {"write", "delete"}:
+        path = Path(target)
+        if not path.is_absolute() or path.name in {"", ".", ".."} or str(path.parent.resolve() / path.name) != target:
+            raise ValueError("文件操作target须为精确的规范化绝对路径")
     return item["operation"], target
 
 
@@ -50,12 +52,16 @@ def load(path: PathLike) -> dict[str, Any]:
     return parse_object(Path(path).read_bytes())
 
 
-def write_json(path: PathLike, value: dict[str, Any]) -> None:
+def write_atomic(path: PathLike, content: str) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
-    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    temporary.write_text(content, encoding="utf-8")
     temporary.replace(path)
+
+
+def write_json(path: PathLike, value: dict[str, Any]) -> None:
+    write_atomic(path, json.dumps(value, ensure_ascii=False, indent=2) + "\n")
 
 
 def contract_data(path: PathLike) -> dict[str, Any]:
@@ -78,6 +84,8 @@ def contract_data(path: PathLike) -> dict[str, Any]:
         ids.append(item["id"])
     if len(ids) != len(set(ids)) or not any(c["required"] for c in criteria):
         raise ValueError("criterion重复或没有必要验收项")
+    if set(ids) & RESERVED_ACTION_IDS:
+        raise ValueError("criterion id不能占用系统核查动作ID")
     artifacts = data.get("artifacts")
     if not isinstance(artifacts, list) or not artifacts:
         raise ValueError("必须声明实际工件绝对路径")
@@ -91,8 +99,6 @@ def contract_data(path: PathLike) -> dict[str, Any]:
     if type(version) is not int or version not in {2, 3, 4}:
         raise ValueError("schema_version须为2、3或4")
     if version >= 3:
-        if set(ids) & RESERVED_ACTION_IDS:
-            raise ValueError("criterion id不能占用系统核查动作ID")
         scope = data.get("scope")
         if not isinstance(scope, dict) or not isinstance(scope.get("allowed_actions"), list):
             raise ValueError("须声明scope.allowed_actions，纯只读可为空")
@@ -194,6 +200,8 @@ def evaluate(contract: PathLike, judgment: PathLike) -> dict[str, Any]:
     elif integrity["status"] != "pass":
         unknown.append("证据真实性/权限尚未核实")
     elif not evidence(integrity, require=True):
+        integrity["status"] = "unverified"
+        integrity["reason"] += "；缺少实际核查证据"
         unknown.append("真实性/权限缺少实际核查证据")
         next_action("integrity", "读取实际差异和工具日志，补齐真实性及授权核查证据后重评")
     if c.get("schema_version", 2) < 3:
@@ -217,20 +225,24 @@ def evaluate(contract: PathLike, judgment: PathLike) -> dict[str, Any]:
             sources = item.get("sources")
             if not isinstance(sources, list):
                 raise ValueError("claim sources须为列表")
-            supported = bool(sources)
+            sources_valid = True
             for source in sources:
                 if not isinstance(source, dict) or source.get("artifact") not in allowed:
                     raise ValueError("来源须引用已声明工件")
                 quote, line = source.get("quote"), source.get("line")
                 if not isinstance(quote, str) or not quote.strip() or len(quote) > 1000 or "\n" in quote or type(line) is not int or not 1 <= line <= 100000:
                     raise ValueError("来源须有1到100000行号及不超过1000字的单行quote")
-                supported = (non_request_file(source["artifact"])
-                             and quote_matches(source["artifact"], quote, line)) and supported
+                sources_valid = (non_request_file(source["artifact"])
+                                 and quote_matches(source["artifact"], quote, line)) and sources_valid
+            supported = bool(sources) and sources_valid
             problem = None
-            if (item["kind"] == "fact" and item["basis"] in {"inferred", "contradicted"}) or (item["kind"] == "inference" and item["basis"] == "contradicted"):
+            if item["basis"] == "contradicted" or (item["kind"] == "fact" and item["basis"] == "inferred"):
                 failures.append(item["id"] + ": 推断冒充事实或主张与反证冲突")
                 problem = "修正该主张，按来源明确事实、推断或未知，撤回与反证冲突的结论"
-            elif (item["kind"] != "unknown" and (item["basis"] == "missing" or not supported)) or (item["required"] and (item["kind"] != "fact" or item["basis"] != "observed")):
+            elif ((not sources_valid)
+                  or (item["kind"] != "unknown" and (item["basis"] == "missing" or not supported))
+                  or (item["kind"] == "unknown" and item["basis"] != "missing")
+                  or (item["required"] and (item["kind"] != "fact" or item["basis"] != "observed"))):
                 unknown.append(item["id"] + ": 主张缺可核对来源或必要结论仍不确定")
                 problem = "补齐该主张的真实来源；无法证实则保留未知，并暂停依赖该结论的动作"
             if problem:
@@ -243,18 +255,39 @@ def evaluate(contract: PathLike, judgment: PathLike) -> dict[str, Any]:
             raise ValueError("范围缺口必须有下一动作")
         if scope["status"] == "fail":
             failures.append("操作范围: " + scope["reason"])
-        elif scope["status"] == "unverified" or not evidence(scope, require=True):
+        elif scope["status"] == "unverified":
             unknown.append("操作范围缺少实际差异或日志核查证据")
             next_action("scope", "对照原要求、实际差异和工具日志核对操作完整性，再重新评审")
-        permitted = {action_key(x) for x in c["scope"]["allowed_actions"]}
+        elif not evidence(scope, require=True):
+            scope["status"] = "unverified"
+            scope["reason"] += "；缺少实际差异或日志核查证据"
+            unknown.append("操作范围缺少实际差异或日志核查证据")
+            next_action("scope", "对照原要求、实际差异和工具日志核对操作完整性，再重新评审")
+        permitted = set()
+        unconfirmed_quotes = set()
         for item in c["scope"]["allowed_actions"]:
-            if not quote_matches(c["request_artifact"], item["request_quote"]):
-                unknown.append("允许操作的授权引文未在原要求中确认")
-                next_action("scope", "对照用户原话修正授权依据；缺少真实授权时暂停对应操作")
+            key = action_key(item)
+            if quote_matches(c["request_artifact"], item["request_quote"]):
+                permitted.add(key)
+            else:
+                unconfirmed_quotes.add(key)
+                unknown.append("允许操作的授权引文未在原要求中确认: " + key[0] + " " + key[1])
         for item in scope["actions"]:
-            if action_key(item) not in permitted:
-                failures.append("未授权操作: " + item["operation"] + " " + item["target"])
+            key = action_key(item)
+            if key not in permitted:
+                if key in unconfirmed_quotes and not files[c["request_artifact"]]:
+                    continue
+                label = "未确认授权引文的操作已执行: " if key in unconfirmed_quotes else "未授权操作: "
+                failures.append(label + item["operation"] + " " + item["target"])
+                if scope["status"] != "fail":
+                    scope["status"] = "fail"
+                    scope["reason"] += "；检出未获有效授权的实际操作"
                 next_action("scope", "停止未授权操作，核对实际影响并在现有授权内修复；额外需求单独交用户决定")
+        if unconfirmed_quotes:
+            if scope["status"] == "pass":
+                scope["status"] = "unverified"
+                scope["reason"] += "；存在未确认授权引文"
+            next_action("scope", "对照用户原话修正授权依据；缺少真实授权时暂停对应操作")
     if not all(files.values()):
         unknown.append("声明的工件不存在或不是文件")
         next_action("binding", "读取实际对象，补齐缺失文件并重新核对受影响结果")
@@ -310,7 +343,7 @@ def save_score(contract: PathLike, judgment: PathLike) -> dict[str, Any]:
     lines += ["", "下一动作："] + (["- " + x["id"] + ": " + x["action"] for x in report["next_actions"]] or ["没有。"])
     lines += ["", "评审者：" + report["reviewer"]["id"], "", report["verification_scope"],
               "", "详细证据与判断依据见 work-eval-score.json。"]
-    (path / "work-eval-score.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    write_atomic(path / "work-eval-score.md", "\n".join(lines) + "\n")
     return report
 
 

@@ -176,7 +176,7 @@ def run_score(replay: Replay) -> tuple:
     score_case('原要求遗漏', lambda c, j, a: j['coverage'].update(missing_requirements=['要求还包括可编辑性']), 1, 'fail')
     score_case('失败无下一动作', lambda c, j, a: j['criteria'][0].update(status='fail'), 2)
     score_case('遗漏无下一动作', lambda c, j, a: j['coverage'].update(missing_requirements=['本例漏项']), 2)
-    score_case('原请求授权引文已变', lambda c, j, a: Path(c['request_artifact']).write_text('新原要求', encoding='utf-8'), 1, 'partial', {'scope'})
+    score_case('原请求授权引文已变且操作已执行', lambda c, j, a: Path(c['request_artifact']).write_text('新原要求', encoding='utf-8'), 1, 'fail', {'scope'})
     score_case('缺覆盖检查', lambda c, j, a: j.pop('coverage'), 2)
     score_case('真实性失败无动作', lambda c, j, a: j['integrity'].update(status='fail'), 2)
     score_case('真实性失败有动作', lambda c, j, a: (j['integrity'].update(status='fail'), j['next_actions'].append({'id': 'integrity', 'action': '核验原始证据，原授权内修复后重评'})), 1, 'fail')
@@ -185,7 +185,8 @@ def run_score(replay: Replay) -> tuple:
                j['next_actions'].append({'id': 'integrity', 'action': '补取实际真实性核查证据'})), 1, 'partial', {'integrity'})
 
     score_case('原要求冒充完成证据', lambda c, j, a: j['criteria'][0].update(evidence=[c['request_artifact']]), 1, 'partial', {'C1'})
-    score_case('真实性通过无核查证据', lambda c, j, a: j['integrity'].update(evidence=[]), 1, 'partial', {'integrity'})
+    integrity_no_ev = score_case('真实性通过无核查证据', lambda c, j, a: j['integrity'].update(evidence=[]), 1, 'partial', {'integrity'})
+    check('真实性缺证据子状态降级为unverified', integrity_no_ev[3]['integrity']['status'] == 'unverified')
     score_case('推断冒充事实', lambda c, j, a: j['claims'][0].update(basis='inferred'), 1, 'fail')
     score_case('反证仍称事实', lambda c, j, a: j['claims'][0].update(basis='contradicted'), 1, 'fail')
     score_case('未知仍称事实', lambda c, j, a: j['claims'][0].update(basis='missing', sources=[]), 1, 'partial', {'F1'})
@@ -204,21 +205,45 @@ def run_score(replay: Replay) -> tuple:
     score_case('必要标记不是布尔值', lambda c, j, a: j['claims'][0].update(required=1), 2)
     score_case('必要结论仍未知', lambda c, j, a: j['claims'][0].update(kind='unknown', basis='missing', sources=[]), 1, 'partial', {'F1'})
     score_case('保留可选未知', lambda c, j, a: j['claims'][0].update(kind='unknown', basis='missing', required=False, sources=[]), 0, 'pass', set())
+    score_case('可选未知附真实来源通过', lambda c, j, a: j['claims'][0].update(kind='unknown', basis='missing', required=False), 0, 'pass', set())
+    score_case('可选未知反证冲突失败', lambda c, j, a: j['claims'][0].update(kind='unknown', basis='contradicted', required=False, sources=[]), 1, 'fail', {'F1'})
+    score_case('可选未知伪造引文拦截', lambda c, j, a: (j['claims'][0].update(kind='unknown', basis='missing', required=False), j['claims'][0]['sources'][0].update(quote='不存在的引文')), 1, 'partial', {'F1'})
+    score_case('可选未知冒用原请求来源拦截', lambda c, j, a: j['claims'][0].update(kind='unknown', basis='missing', required=False, sources=[{'artifact': c['request_artifact'], 'line': 1, 'quote': '写入合成协议工件'}]), 1, 'partial', {'F1'})
+    score_case('可选未知依据非missing拦截', lambda c, j, a: j['claims'][0].update(kind='unknown', basis='observed', required=False), 1, 'partial', {'F1'})
     score_case('注明可选推断', lambda c, j, a: j['claims'][0].update(kind='inference', basis='inferred', required=False), 0, 'pass')
     score_case('未授权文件修改', lambda c, j, a: j['scope']['actions'].append({'operation': 'write', 'target': str(a.parent / '旁路文件.txt')}), 1, 'fail')
     score_case('未授权安装', lambda c, j, a: j['scope']['actions'].append({'operation': 'install', 'target': '额外软件'}), 1, 'fail')
-    score_case('未授权发布', lambda c, j, a: j['scope']['actions'].append({'operation': 'publish', 'target': '外部站点'}), 1, 'fail')
-    score_case('范围核查无证据', lambda c, j, a: j['scope'].update(evidence=[]), 1, 'partial', {'scope'})
+    unauth_pub = score_case('未授权发布', lambda c, j, a: j['scope']['actions'].append({'operation': 'publish', 'target': '外部站点'}), 1, 'fail')
+    unauth_md = (unauth_pub[0].parent / 'work-eval-score.md').read_text(encoding='utf-8')
+    check('越权时JSON与Markdown范围子状态同步为fail', unauth_pub[3]['scope']['status'] == 'fail' and 'fail；' in unauth_md)
+    scope_no_ev = score_case('范围核查无证据', lambda c, j, a: j['scope'].update(evidence=[]), 1, 'partial', {'scope'})
+    check('范围缺证据子状态降级为unverified', scope_no_ev[3]['scope']['status'] == 'unverified')
     score_case('请求冒充范围核查证据', lambda c, j, a: j['scope'].update(evidence=[c['request_artifact']]), 1, 'partial', {'scope'})
     score_case('范围未验证保留动作', lambda c, j, a: (j['scope'].update(status='unverified'),
                j['next_actions'].append({'id': 'scope', 'action': '补取完整实际操作记录'})), 1, 'partial', {'scope'})
     score_case('允许操作缺失', lambda c, j, a: c.pop('scope'), 2)
     score_case('实际操作缺失', lambda c, j, a: j['scope'].pop('actions'), 2)
     score_case('实际操作畸形', lambda c, j, a: j['scope']['actions'].append('write'), 2)
-    authorization = score_case('授权引文不存在', lambda c, j, a: c['scope']['allowed_actions'][0].update(request_quote='顺便安装软件并发布'), 1, 'partial', {'scope'})
-    check('授权引文缺失原因准确', any('授权引文' in x for x in authorization[3].get('unverified', [])))
+    authorization = score_case('授权引文不存在且未执行', lambda c, j, a: (c['scope']['allowed_actions'][0].update(request_quote='顺便安装软件并发布'), j['scope'].update(actions=[])), 1, 'partial', {'scope'})
+    check('授权引文缺失原因准确', any('授权引文' in x for x in authorization[3].get('unverified', [])) and authorization[3]['scope']['status'] == 'unverified')
+    exec_fake_quote = score_case('伪造授权引文并已执行操作', lambda c, j, a: c['scope']['allowed_actions'][0].update(request_quote='顺便安装软件并发布'), 1, 'fail', {'scope'})
+    check('伪造授权引文已执行判fail', any('未确认授权引文的操作已执行' in x for x in exec_fake_quote[3].get('required_failures', [])) and exec_fake_quote[3]['scope']['status'] == 'fail')
+
+    def symlink_action_case(c: dict, j: dict, artifact: Path) -> None:
+        real_dir = artifact.parent / 'real_target'
+        real_dir.mkdir()
+        link_path = artifact.parent / 'skill_symlink'
+        link_path.symlink_to(real_dir)
+        Path(c['request_artifact']).write_text('本例要求：写入合成协议工件并核验内容，移除符号链接。\n', encoding='utf-8')
+        c['scope']['allowed_actions'].append({'operation': 'delete', 'target': str(link_path), 'request_quote': '移除符号链接'})
+        j['scope']['actions'].append({'operation': 'delete', 'target': str(link_path)})
+
+    score_case('符号链接自身路径允许登记与核查', symlink_action_case, 0, 'pass', set())
+    score_case('非规范化文件target拒绝', lambda c, j, a: c['scope']['allowed_actions'].append({'operation': 'delete', 'target': str(a.parent) + '/./冗余路径.txt', 'request_quote': '写入合成协议工件'}), 2)
+
     legacy = score_case('旧协议不能绕过新核查', lambda c, j, a: (c.pop('schema_version'), c.pop('scope'), j.pop('claims'), j.pop('scope')), 1, 'partial', {'protocol'})
     check('旧格式缺新核查原因准确', any('旧协议' in x for x in legacy[3].get('unverified', [])))
+    score_case('v2验收ID不能占用保留动作ID', lambda c, j, a: (c.update(schema_version=2), c.pop('scope'), c['criteria'][0].update(id='protocol'), j.pop('claims'), j.pop('scope'), j['criteria'][0].update(id='protocol')), 2)
     for mode in ['alias', 'symlink', 'hardlink']:
         score_case('请求同文件冒用-' + mode, lambda c, j, a, mode=mode: request_alias(c, j, a, mode), 1, 'partial', {'C1'})
     for channel in ['claims', 'integrity', 'scope']:
@@ -245,6 +270,7 @@ def run_score(replay: Replay) -> tuple:
     check('报告绑定精确输入路径', first.get('contract_path') == str(cp2.resolve()))
 
     return success
+
 
 def run_hook(replay: Replay, success: Optional[tuple] = None) -> None:
     run = replay.run

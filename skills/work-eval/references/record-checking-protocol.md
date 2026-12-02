@@ -39,9 +39,9 @@ coverage、integrity、scope、binding、protocol 为保留 ID；criterion 和 c
 
 scope.allowed_actions 记录业务文件写入、删除、命令执行、安装、发送与发布，operation 为 write / delete / execute / install / send / publish。target 填精确目标。write/delete 使用规范化绝对路径，execute 使用精确命令，install/send/publish 使用精确对象。request_quote 引用原请求中支持该操作的单行文字。评审者依据原话核对授权和操作必要性；纯只读任务可使用空允许列表。验收器自身的状态和报告写入另行处理，业务输出及额外副作用均须计入业务操作。
 
-填写 `scope.allowed_actions` 和评审的 `scope.actions` 前，用 `Path.resolve()` 检查文件操作的目标。macOS 上经 `/tmp` 或 `/var` 访问时，填写解析所得的 `/private/tmp/...` 或 `/private/var/...` 真实路径。
+填写 `scope.allowed_actions` 和评审的 `scope.actions` 前，用 `Path(target).parent.resolve() / Path(target).name` 规范化父目录路径（普通文件等价于 `Path.resolve()`，操作符号链接本身时保留链接路径）。macOS 上经 `/tmp` 或 `/var` 访问时，填写解析所得的 `/private/tmp/...` 或 `/private/var/...` 真实父路径。
 
-脚本核对引文是否存在、操作和目标是否匹配。任务要求文件遗漏必要操作时，先核对已有授权，再更新文件并重新评审；需要新业务选择或权限时，只暂停依赖部分。
+脚本核对引文是否存在、操作和目标是否匹配：未执行的允许操作若缺少匹配引文保留 `partial`，已实际执行的操作若原请求不存在对应授权引文则判 `fail`；`integrity` 与 `scope` 报告子状态随脚本核查结果同步更新。任务要求文件遗漏必要操作时，先核对已有授权，再更新文件并重新评审；需要新业务选择或权限时，只暂停依赖部分。
 
 编辑既有文档时，将已确定的文件保护要求和获准调整映射到 criteria，所需原件、当前输出及实际检查记录纳入 artifacts。评审逐项核对实际差异与对应要求：不符合要求反馈 fail，缺少对照证据反馈 unverified。
 
@@ -93,10 +93,10 @@ claims 至少一项，逐条覆盖最终交付中的关键事实、推断与未�
 | 情况 | 处理 |
 | --- | --- |
 | fact + observed 且真实来源支持结论 | 可以作为必要验收依据；仍要核对语义 |
-| fact + inferred/contradicted，或 inference + contradicted | fail，并要求修正表述或撤回冲突结论 |
-| fact/inference 缺来源、引用不匹配，或必要结论仍是 inference/unknown | partial，补证或暂停依赖该结论的动作 |
+| 任何主张 basis 为 contradicted，或 fact + inferred | fail，并要求修正表述或撤回冲突结论 |
+| fact/inference 缺来源、任何已声明来源引文或身份不匹配、unknown 依据非 missing，或必要结论仍是 inference/unknown | partial，补证或暂停依赖该结论的动作 |
 | 明确标注的可选 inference，且有可核对依据 | 可保留推断并继续交付 |
-| 明确保留的可选 unknown，且没有必要结论依赖它 | 可保留未知并继续交付 |
+| 明确保留的可选 unknown（basis 为 missing，附带来源时引文有效），且没有必要结论依赖它 | 可保留未知并继续交付 |
 
 sources 的每项为已声明工件绝对路径 artifact、1–100000 的整数行号 line、最长1000字的非空单行 quote。引文必须存在于该 UTF-8 文件的指定行。Word/PDF/图片等使用实际提取或渲染核验记录的正文作为定位，原文件同时保留在 artifacts。结果主张引用实际结果记录，示例行号与引文须替换为真实内容。
 
