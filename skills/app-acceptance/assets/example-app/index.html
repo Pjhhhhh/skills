@@ -70,17 +70,23 @@
         loadState.dataset.loaded = 'true';
       } catch (error) { loadState.textContent = error.message; }
     }
+    document.querySelector('#record-name').addEventListener('input', () => {
+      document.querySelector('#create-state').textContent = '';
+    });
     document.querySelector('#create-form').addEventListener('submit', async event => {
       event.preventDefault();
+      const input = document.querySelector('#record-name');
       const button = event.target.querySelector('button');
       const state = document.querySelector('#create-state');
       button.disabled = true;
+      state.textContent = '';
       try {
-        const response = await fetch('/api/records', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: document.querySelector('#record-name').value }) });
+        const response = await fetch('/api/records', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: input.value }) });
         const body = await response.json();
         if (!response.ok) throw new Error(body.error);
         records.push(body);
         render();
+        input.value = '';
         state.textContent = '记录已受理';
       } catch (error) { state.textContent = error.message; }
       finally { button.disabled = false; }

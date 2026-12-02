@@ -3,32 +3,62 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const net = require('node:net');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 const { isDeepStrictEqual } = require('node:util');
 const { forEachRequired } = require('./required-collection.cjs');
 
+const VALID_CASES = ['healthy', 'missing-header', 'lost-write', 'wrong-record-id', 'healthy-recovery', 'all'];
+
 function options(argv) {
     if (argv.length === 1 && argv[0] === '--help') {
-        console.log('用法：node verify-example.cjs --output <新的绝对目录> --playwright-module <已有模块绝对路径> [--case healthy|missing-header|lost-write|wrong-record-id|all]');
+        console.log('用法：node verify-example.cjs --output <新的绝对目录> --playwright-module <已有模块绝对路径> [--case healthy|missing-header|lost-write|wrong-record-id|healthy-recovery|all]');
         return null;
     }
+    const seen = new Set();
     const values = { '--case': 'all' };
     for (let i = 0; i < argv.length; i += 2) {
-        if (!['--output', '--playwright-module', '--case'].includes(argv[i]) || !argv[i + 1]) {
-            throw new Error(`参数无效：${argv[i]}`);
+        const flag = argv[i];
+        const value = argv[i + 1];
+        if (!['--output', '--playwright-module', '--case'].includes(flag) || !value || value.startsWith('--') || seen.has(flag)) {
+            throw new Error(`参数无效或缺少取值：${flag}`);
         }
-        values[argv[i]] = argv[i + 1];
+        seen.add(flag);
+        values[flag] = value;
     }
     for (const key of ['--output', '--playwright-module']) {
         if (!values[key] || !path.isAbsolute(values[key])) throw new Error(`${key}需要绝对路径`);
     }
-    if (!['healthy', 'missing-header', 'lost-write', 'wrong-record-id', 'all'].includes(values['--case'])) throw new Error('--case无效');
+    if (!VALID_CASES.includes(values['--case'])) throw new Error('--case无效');
     if (fs.existsSync(values['--output'])) throw new Error('输出目录已存在，需指定新目录以保留原件');
     return { output: values['--output'], module: values['--playwright-module'], selected: values['--case'] };
 }
 
 const writeJSON = (file, value) => fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n', { flag: 'wx' });
+
+function probePortClosed(targetUrl) {
+    const { hostname, port } = new URL(targetUrl);
+    return new Promise(resolve => {
+        const socket = net.createConnection({ host: hostname, port: Number(port) });
+        socket.setTimeout(1000);
+        socket.once('connect', () => { socket.destroy(); resolve(false); });
+        socket.once('timeout', () => { socket.destroy(); resolve(false); });
+        socket.once('error', error => { socket.destroy(); resolve(error.code === 'ECONNREFUSED'); });
+    });
+}
+
+async function verifyPortProbe() {
+    const hung = net.createServer(socket => socket.on('error', () => {}));
+    await new Promise((resolve, reject) => { hung.once('error', reject); hung.listen(0, '127.0.0.1', resolve); });
+    const hungUrl = `http://127.0.0.1:${hung.address().port}`;
+    try {
+        assert.equal(await probePortClosed(hungUrl), false, '挂起监听端口不应判为已关闭');
+    } finally {
+        await new Promise(resolve => hung.close(() => resolve()));
+    }
+    assert.equal(await probePortClosed(hungUrl), true, '已关闭监听端口应判为已关闭');
+}
 
 async function startServer(folder, mode) {
     const child = spawn('python3', [path.join(__dirname, '../assets/example-app/server.py'), '--data-dir', path.join(folder, 'data'), '--mode', mode, '--port', '0'], { env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -64,11 +94,7 @@ async function stopServer(server, url) {
             child.kill('SIGTERM');
         });
     }
-    let portClosed = true;
-    if (url) {
-        try { await fetch(url + '/health', { signal: AbortSignal.timeout(1000) }); portClosed = false; }
-        catch { /* 进程已退出，连接失败是本次端口关闭的实际观察。 */ }
-    }
+    const portClosed = url ? await probePortClosed(url) : true;
     return { started: true, pid: child.pid, stopped: child.exitCode !== null || child.signalCode !== null, portClosed, exitCode: child.exitCode, signal: child.signalCode };
 }
 
@@ -77,6 +103,7 @@ async function runCase(chromium, output, name, mode) {
     fs.mkdirSync(folder);
     const result = { name, mode, scenarioStatus: 'FAIL', checks: [], cleanup: null };
     let stage = 'environment', server, browser, context, page, url, created;
+    const expectedRecords = [];
     const network = [];
     async function getJSON(route) {
         const response = await fetch(url + route);
@@ -94,6 +121,24 @@ async function runCase(chromium, output, name, mode) {
             });
             return values;
         }));
+    }
+    async function submitRecord(recordName, verifyResetBeforeSubmit = false) {
+        await page.getByLabel('记录名称').fill(recordName);
+        if (verifyResetBeforeSubmit) {
+            assert.equal(await page.locator('#create-state').innerText(), '', '再次输入时应清空旧受理提示');
+        }
+        const responsePromise = page.waitForResponse(response => response.url() === url + '/api/records' && response.request().method() === 'POST');
+        await page.getByRole('button', { name: '新增记录', exact: true }).click();
+        const response = await responsePromise;
+        assert.equal(response.status(), 201);
+        const responseBody = await response.text();
+        network.push({ source: 'create-response-body', url: response.url(), status: response.status(), body: responseBody });
+        const item = JSON.parse(responseBody);
+        assert.equal(item.name, recordName);
+        assert.equal(typeof item.id, 'string');
+        await page.getByText('记录已受理', { exact: true }).waitFor({ state: 'visible' });
+        assert.equal(await page.getByLabel('记录名称').inputValue(), '', '受理后应清空输入框');
+        return item;
     }
     try {
         server = await startServer(folder, mode);
@@ -122,19 +167,14 @@ async function runCase(chromium, output, name, mode) {
         await page.screenshot({ path: path.join(folder, 'default-entry.png'), fullPage: true });
 
         stage = 'create-http';
-        const recordName = '验收记录，含"引号",CSV';
-        await page.getByLabel('记录名称').fill(recordName);
-        const responsePromise = page.waitForResponse(response => response.url() === url + '/api/records' && response.request().method() === 'POST');
-        await page.getByRole('button', { name: '新增记录', exact: true }).click();
-        const response = await responsePromise;
-        assert.equal(response.status(), 201);
-        const responseBody = await response.text();
-        network.push({ source: 'create-response-body', url: response.url(), status: response.status(), body: responseBody });
-        created = JSON.parse(responseBody);
-        assert.equal(created.name, recordName);
-        assert.equal(typeof created.id, 'string');
+        created = await submitRecord('验收记录，含"引号",CSV');
+        expectedRecords.push(created);
         result.createdRecord = created;
-        await page.getByText('记录已受理', { exact: true }).waitFor({ state: 'visible' });
+        if (name === 'healthy-recovery') {
+            const secondCreated = await submitRecord('恢复链连续第二条记录', true);
+            expectedRecords.push(secondCreated);
+            result.secondCreatedRecord = secondCreated;
+        }
         result.pageRecords = { afterCreate: await readPageRecords() };
         result.checks.push('通过表单发起 POST 并读取受理记录');
         await page.screenshot({ path: path.join(folder, 'created.png'), fullPage: true });
@@ -145,9 +185,9 @@ async function runCase(chromium, output, name, mode) {
         result.pageRecords.afterReload = await readPageRecords();
         const independent = await getJSON('/api/records');
         result.independentReadback = independent;
-        assert.deepEqual(independent.records, [created], '持久终态缺少已受理记录');
-        assert.deepEqual(JSON.parse(fs.readFileSync(path.join(folder, 'data/records.json'), 'utf8')), [created]);
-        result.checks.push('独立 GET 与持久文件均包含同一条受理记录');
+        assert.deepEqual(independent.records, expectedRecords, '持久终态缺少已受理记录');
+        assert.deepEqual(JSON.parse(fs.readFileSync(path.join(folder, 'data/records.json'), 'utf8')), expectedRecords);
+        result.checks.push('独立 GET 与持久文件均包含全部受理记录');
 
         stage = 'export-file';
         const downloadPromise = page.waitForEvent('download');
@@ -159,11 +199,11 @@ async function runCase(chromium, output, name, mode) {
         const parsed = spawnSync('python3', ['-c', 'import csv,json,sys; print(json.dumps(list(csv.DictReader(open(sys.argv[1], encoding="utf-8", newline=""))), ensure_ascii=False))', csv], { env: process.env, encoding: 'utf8' });
         assert.equal(parsed.status, 0, parsed.stderr);
         result.csvRecords = JSON.parse(parsed.stdout);
-        assert.deepEqual(result.csvRecords, [created]);
+        assert.deepEqual(result.csvRecords, expectedRecords);
         result.checks.push('实际下载CSV并解析全部记录及特殊字符');
 
         stage = 'page-record-identity';
-        const expectedPageRecords = [[created.id, created.name]];
+        const expectedPageRecords = expectedRecords.map(item => [item.id, item.name]);
         assert.deepEqual(
             result.pageRecords,
             { afterCreate: expectedPageRecords, afterReload: expectedPageRecords },
@@ -191,8 +231,9 @@ async function runCase(chromium, output, name, mode) {
         assert.equal(result.browserCloseError, undefined);
         for (const file of ['final.png', 'trace.zip', 'network.json', 'data/records.json', 'data/http.jsonl']) assert.ok(fs.statSync(path.join(folder, file)).size > 0, `原件缺失：${file}`);
         if (result.csvRecords) {
-            assert.deepEqual(JSON.parse(fs.readFileSync(path.join(folder, 'data/records.json'), 'utf8')), [created]);
-            assert.ok(fs.readFileSync(path.join(folder, 'records.csv'), 'utf8').includes(created.id));
+            assert.deepEqual(JSON.parse(fs.readFileSync(path.join(folder, 'data/records.json'), 'utf8')), expectedRecords);
+            const csvText = fs.readFileSync(path.join(folder, 'records.csv'), 'utf8');
+            for (const item of expectedRecords) assert.ok(csvText.includes(item.id));
         }
         result.evidenceReadableAfterCleanup = true;
     } catch (error) {
@@ -210,6 +251,7 @@ async function main() {
     if (!args) return;
     const { chromium } = require(args.module);
     if (!chromium?.launch) throw new Error('指定模块没有Playwright chromium.launch');
+    await verifyPortProbe();
     fs.mkdirSync(args.output);
     const definitions = [
         { name: 'healthy', mode: 'healthy' },
@@ -231,7 +273,7 @@ async function main() {
         }
         cases.push({ expectedScenarioStatus: expected, expectedFailureStage: definition.failureStage || null, expectedOutcomeObserved, ...actual });
     }
-    const summary = { selected: args.selected, selfCheckStatus: cases.every(value => value.expectedOutcomeObserved && value.evidenceReadableAfterCleanup) ? 'PASS' : 'FAIL', cases };
+    const summary = { selected: args.selected, portProbeSelfCheck: 'PASS', selfCheckStatus: cases.every(value => value.expectedOutcomeObserved && value.evidenceReadableAfterCleanup) ? 'PASS' : 'FAIL', cases };
     writeJSON(path.join(args.output, 'result.json'), summary);
     console.log(JSON.stringify({ output: args.output, selfCheckStatus: summary.selfCheckStatus, cases: cases.map(value => ({ name: value.name, scenarioStatus: value.scenarioStatus, expectedOutcomeObserved: value.expectedOutcomeObserved, failureStage: value.failure?.stage || null })) }, null, 2));
     process.exitCode = args.selected === 'all' ? (summary.selfCheckStatus === 'PASS' ? 0 : 1) : (cases[0].scenarioStatus === 'PASS' && cases[0].evidenceReadableAfterCleanup ? 0 : 1);

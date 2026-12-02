@@ -4,7 +4,7 @@
 
 通用验收方法由本技能维护。项目保留当前启动及测试命令、环境与版本检查、路由／选择器、接口契约、数据源、业务规则、功能地图、文件解析和资源归属。直接读取项目已有验证文档、package scripts、测试配置及执行器即可；已有 `verify-<app>/SKILL.md` 也可作为事实和命令入口。
 
-项目无需为采用本技能另外建立本地技能。确需新建或维护可重复入口时，沿项目现有结构补必要脚本和文档；可用的 create-verification-skill／maintain-verification-skill 按其职责选用，未安装时继续已有可执行路径。迁移旧项目技能中的通用说明与保留项目事实需有明确范围和依据，不能据采用本技能自动删除旧文件。
+项目无需为采用本技能另外建立本地技能。确需新建或维护可重复入口时，优先在 Codex 与 AGY 共用的 `.agents/skills/verify-<app>/`（兼容读取已有的 `.codex/skills/`、`.gemini/skills/`、`.cursor/skills/`）或沿项目现有结构补必要脚本和文档；可用的 `create-verification-skill`／`maintain-verification-skill` 按其职责选用，未安装时继续已有可执行路径。迁移旧项目技能中的通用说明与保留项目事实需有明确范围和依据，不能据采用本技能自动删除旧文件。
 
 已有命令只覆盖本轮部分结果时，补必要观察或断言；按当前需求选择旅程及受影响回归。功能地图帮助定位，不自动把全部已有功能变成本轮门槛。项目没有可运行环境时，继续独立可做检查，保留依赖该环境的具体未验项及恢复条件。
 
@@ -48,7 +48,7 @@ await forEachRequired(headers, '记录列表表头', async header => {
 expect(await headers.allTextContents()).toEqual(['编号', '记录名称']);
 ```
 
-助手空集合或隐藏项直接抛错，回调失败原样传播。业务所需精确列数、列名及字段关系继续用项目原生断言核对，合法空态使用单独预期；上述列名仅属于随包样例。助手不等待业务准备；等待实际数据／字体／布局稳定与验证期望是两个步骤，期望值本身不能充当等待结束条件。
+助手空集合、隐藏项或传入非函数回调时直接抛错，省略 `checkItem` 时仅检查集合非空且逐项可见，回调失败原样传播。业务所需精确列数、列名及字段关系继续用项目原生断言核对，合法空态使用单独预期；上述列名仅属于随包样例。助手不等待业务准备；等待实际数据／字体／布局稳定与验证期望是两个步骤，期望值本身不能充当等待结束条件。
 
 已知漏检以同一必要断言区分正常与坏例。坏例因依赖缺失、服务未启动或浏览器不可用失败，表示环境未满足；只有失败落在预期对象或持久终态，才证明该项检查检出了坏例。实际业务FAIL和检测自检成功分别记录。
 
@@ -70,7 +70,7 @@ node "$skill_dir/scripts/verify-example.cjs" \
   --output "$run_output" --playwright-module "$playwright_module" --case all
 ```
 
-`--help` 只显示参数。`--case` 接受 `healthy`、`missing-header`、`lost-write`、`wrong-record-id` 和 `all`，默认 `all`。已有输出目录拒绝覆盖。服务绑定 127.0.0.1 动态端口，运行器持有并回收自己的 Python 进程和浏览器，原始证据保留。
+`--help` 只显示参数。`--case` 接受 `healthy`、`missing-header`、`lost-write`、`wrong-record-id`、`healthy-recovery` 和 `all`，默认 `all`。已有输出目录拒绝覆盖。服务绑定 127.0.0.1 动态端口，运行器持有并回收自己的 Python 进程和浏览器，以连接拒绝确认监听端口关闭，原始证据保留。
 
 | 场景 | 实际业务结果 | 检测自检要求 |
 | --- | --- | --- |
@@ -78,7 +78,7 @@ node "$skill_dir/scripts/verify-example.cjs" \
 | missing-header | 同一集合助手在记录表头处FAIL | `required-headers`阶段出现“必要对象集合为空：记录列表表头”。 |
 | lost-write | POST201、页面暂显，独立GET没有受理记录，FAIL | `persistence-readback`阶段出现“持久终态缺少已受理记录”。 |
 | wrong-record-id | 新增和刷新后页面名称正确，显示编号错误。实际 POST、独立 GET、持久文件和 CSV 一致，页面验收 FAIL | `page-record-identity` 断言失败，`pageRecords` 保存两次实际读取，两次均观察到只改变编号的目标坏状态。 |
-| healthy-recovery | 新数据目录上用同一断言完整PASS | 判据未降低、坏例没有污染恢复链。 |
+| healthy-recovery | 新数据目录上连续提交两条记录，核验输入框清空、旧状态重置及完整链 PASS | 判据未降低、二次提交状态不残留、坏例没有污染恢复链。 |
 
 单场景业务通过且原件可读时退出 0，场景运行失败时退出 1。参数解析或 Playwright 模块加载等在场景开始前中止时退出 2。用 `result.json` 的 `failure.stage` 和 `expectedOutcomeObserved` 区分环境故障与目标坏例。`all` 顺序执行上表五例。正常链和恢复链通过、三个坏例在对应断言被检出，且证据可读及资源已回收时，`selfCheckStatus` 为 PASS 并退出 0。三个坏例的实际业务状态均为 FAIL。
 
@@ -100,3 +100,5 @@ python3 "$skill_dir/assets/example-app/server.py" \
 采用[Matt TDD](https://github.com/mattpocock/skills/blob/main/skills/engineering/tdd/SKILL.md)中从规格独立确定预期、经公开边界观察行为的思路；[规范与需求分别核对](https://github.com/mattpocock/skills/blob/main/skills/engineering/code-review/SKILL.md)使规范检查和业务符合性各自保留依据。原型及用户有效纠正仍参与验收，运行与数据终态按当前任务的必要证据核对。
 
 采用[pstack项目验证方法](https://github.com/cursor/plugins/blob/main/pstack/skills/create-verification-skill/SKILL.md)的仓库事实调查，以及Launch／Doctor／Drive／Evidence／Cleanup所涵盖的启动、健康、驱动、证据与回收责任，用功能地图定位路径，并实际证明新增入口可用、变化后按范围维护。项目保留原生文档和工具；执行、必要询问、产物形态与维护范围由当前任务和授权决定。
+
+此外，涉及局部差异之外的跨边界安全影响时，可衔接 `blast-radius` 运行真实代码证明关键安全事实；涉及并发竞态、重试幂等或状态机不变量等常规测试难覆盖场景时，可衔接 `create-formal-verification-skill`（并由 `maintain-formal-verification-skill` 随代码变更同步维护）。
