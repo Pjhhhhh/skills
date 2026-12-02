@@ -434,8 +434,11 @@ def run_installed(replay: Replay) -> None:
     call, check = replay.call, replay.check
     scenario = replay.scenario
 
-    installed = run / 'installed' / 'work-eval'
-    shutil.copytree(replay.script.parent.parent, installed)
+    skills_dir = PROJECT / 'skills'
+    installed_root = run / 'installed'
+    for skill_name in ['work-eval', 'doc-maintenance', 'app-acceptance']:
+        shutil.copytree(skills_dir / skill_name, installed_root / skill_name)
+    installed = installed_root / 'work-eval'
     installed_script = installed / 'scripts/work_eval.py'
     cp, jp, artifact = scenario('独立安装输入', lambda c, j, a: j['reviewer'].update(kind='self'))
     for label, args, expected_code, expected_status, stdin in [
@@ -445,14 +448,17 @@ def run_installed(replay: Replay) -> None:
     ]:
         rc, value = call(label, args, stdin, script=installed_script, expected_codes={expected_code})
         check(label, rc == expected_code and (value.get('status') == expected_status if expected_status else value == {}))
-    links_ok = True
-    for doc in installed.rglob('*.md'):
-        for target in re.findall(r'\]\(([^)]+)\)', doc.read_text(encoding='utf-8')):
-            if target.startswith(('https:', 'http:', '#')):
-                continue
-            resolved = (doc.parent / target.split('#')[0]).resolve()
-            links_ok = links_ok and resolved.is_relative_to(installed) and resolved.is_file()
-    check('独立安装必需文档自包含', links_ok)
+    for skill_name in ['work-eval', 'doc-maintenance', 'app-acceptance']:
+        target_skill = installed_root / skill_name
+        has_meta = (target_skill / 'SKILL.md').is_file() and (target_skill / 'LICENSE.txt').is_file()
+        links_ok = True
+        for doc in target_skill.rglob('*.md'):
+            for target in re.findall(r'\]\(([^)]+)\)', doc.read_text(encoding='utf-8')):
+                if target.startswith(('https:', 'http:', '#')):
+                    continue
+                resolved = (doc.parent / target.split('#')[0]).resolve()
+                links_ok = links_ok and resolved.is_relative_to(target_skill) and resolved.is_file()
+        check('独立安装自包含与许可-' + skill_name, has_meta and links_ok)
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -474,7 +480,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         'all': '合成输入的真实CLI回放：记录处理、局部hook和独立技能副本',
         'score': '合成输入的真实score记录处理与报告目录隔离',
         'hook': '合成输入的真实局部hook、score前置和连续恢复链回放',
-        'installed': '任务目录内独立技能副本的score、维护范围和本地引用检查',
+        'installed': '任务目录内三项独立技能副本的score、许可、维护范围和本地引用检查',
     }
     summary = {'scope': scopes[args.suite], 'suite': args.suite,
                'pass': all(x['pass'] for x in replay.results), 'cases': replay.results}

@@ -42,6 +42,7 @@ skills/work-eval/references/execution-and-recovery.md
 skills/work-eval/scripts/work_eval.py
 templates/work-evaluator.toml
 docs/README.md
+skills/doc-maintenance/LICENSE.txt
 skills/doc-maintenance/SKILL.md
 skills/doc-maintenance/references/file-editing.md
 skills/app-acceptance/SKILL.md

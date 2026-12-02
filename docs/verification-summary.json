@@ -1,8 +1,9 @@
 {
-  "scope": "CLI 协议、独立技能副本与合成示例的当前验证结果",
+  "scope": "CLI 协议、三项独立技能副本与合成示例的当前验证结果",
   "protocol": {
     "passed": true,
-    "cases": 165
+    "cases": 193,
+    "installed_cases": 6
   },
   "demo": {
     "synthetic": true,
