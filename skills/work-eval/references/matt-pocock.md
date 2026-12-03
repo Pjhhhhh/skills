@@ -8,7 +8,8 @@ Matt 技能用于诊断工程问题、将规格拆成可实施任务、按规格
 | 核心模块接口形态有多种路线 | design-an-interface（快速定签名见 pstack.md 的 `architect`） | 多方案并行设计对比，择优锁定后再写入代码 |
 | 未知复杂根因、跨环节故障或疑难问题诊断 | diagnosing-bugs（已有便宜本地复现见 pstack.md 的 `pstack-tdd`，性能与运行态取证见 `pstack.md`） | 复用已有失败信号，必要时补最小观察，再定位修复；沿用项目测试与运行授权 |
 | 需要跨轮实施的规格或计划，用户要求划分任务 | to-tickets | 写入项目既有任务跟踪位置 |
-| 规格、票据和验收已明确，进入实施 | implement | 使用当前有效版本，执行必要修改与验证；保留本地适配 |
+| 规格、票据和验收已明确，进入实施 | implement | 已还原上游原版，执行修改与验证后按 `GIT.md` 交付（其中 `tdd` 对应本机 `matt-tdd`） |
+| 创建或更新 Pull Request 正文 | pr | 生成结构化 Summary、Before/After 证据与 Merge Danger（单/双向门与 Blast Radius） |
 | 统一领域术语，或沉淀难逆转、无背景反直觉且经真实权衡的架构决策（含从行内注释剥离的决策记录） | domain-modeling | 按需懒创建并维护根 `GLOSSARY.md` 与 `docs/adr/` 编号记录；不满足三项门槛的局部兼容事实不写入 ADR |
 | 模块变浅或跨边界耦合摩擦，需扫描深化机会并交互把控 | improve-codebase-architecture（文档侧每 2–3 天同款把控巡检见 `doc-maintenance`） | 结合近期变更热点生成临时目录可视 HTML 候选报告，选定后配合 `grilling` 与 `domain-modeling` 深化模块边界 |
 | 需要审查代码规范与规格，且有明确基点 | code-review | 对照项目规范与原始规格，核查真实 Git 差异及相关上下文 |
@@ -18,7 +19,7 @@ Matt 技能用于诊断工程问题、将规格拆成可实施任务、按规格
 
 依赖项目配置的技能先读取已有 AGENTS 及 docs/agents 约定。首次缺少必要配置且用户要求配置时，调用 setup-matt-pocock-skills，按其流程展示草案并配置项目。技能正文按宿主实际安装位置定位。
 
-实施采用项目有效的测试策略；技能中的 TDD（按行为构建新功能采用 `matt-tdd`，已有便宜本地复现的缺陷回归见 [pstack 接入规则](pstack.md#诊断代码理解与形式化验证) 的 `pstack-tdd`）、提交等步骤按当前任务要求及各自授权执行。审查使用原请求、当前工件及证据，复用适合的评审者和仍有效的结果。更新 implement 等本地适配技能时，按[生效状态与配置升级](execution-and-recovery.md#生效状态与配置升级)核对自管内容与实际加载状态。
+实施采用项目有效的测试策略；技能中的 TDD（按行为构建新功能采用 `matt-tdd`，已有便宜本地复现的缺陷回归见 [pstack 接入规则](pstack.md#诊断代码理解与形式化验证) 的 `pstack-tdd`）按当前任务执行，提交、推送、PR 与自检合入统一遵循宿主 `GIT.md`（若无 `GIT.md` 见 [Git 提交与推送范围](execution-and-recovery.md#git-提交与推送范围)）。审查使用原请求、当前工件及证据，复用适合的评审者和仍有效的结果。更新 implement 等本地适配技能时，按[生效状态与配置升级](execution-and-recovery.md#生效状态与配置升级)核对自管内容与实际加载状态。
 
 缺少技能时说明具体缺口，继续使用已有工具完成可做部分；安装按当前授权执行。
 
