@@ -1,21 +1,15 @@
 # skills 技能维护
 
-本项目维护可独立安装的 Agent 技能 `work-eval`、`doc-maintenance`、`app-acceptance` 及相关源码和说明。维护者本机通过 `~/.agents/skills/` 下的同名链接使用这三项技能。规则适用于以项目根目录或其子目录为工作区的新建、恢复及继续中的会话。项目根由 `.skills-root` 标记；规则、技能和脚本路径均相对项目根解释。
+本项目维护可独立安装的 `work-eval`、`doc-maintenance`、`app-acceptance`；本机通过 `~/.agents/skills/` 软链引用。根目录由 `.skills-root` 标记，规则与脚本路径均相对项目根解析。
 
-通用行为和表达遵守宿主当前有效的全局规则。实质任务读取[默认工作流技能](skills/work-eval/SKILL.md)。创建、读取或更新任务前，按[任务跟踪约定](docs/agents/issue-tracker.md)定位原任务；新计划统一放项目根 `.plan/`，旧记录保留原处。接手时刷新当前项目规则，恢复时核对有效要求、授权和下一动作。规则更新后，让相关会话重读受影响内容。
-
-## 修改与验证
-
-提交或推送前，确认必要问题已解决，适用的审查、功能验证和验收已通过，所需证据齐备。按 [Git 提交与推送范围](skills/work-eval/references/execution-and-recovery.md#git-提交与推送范围) 执行各自已获授权的操作。代码、规则及相关证据未变化且未受影响时，复用有效结果。
-
-修改验收协议前在[问题与失败清单](docs/问题与失败清单.md)登记当前风险与约束，再用 `scripts/verify_protocol.py` 黑盒回放。技能引用的必需资料随对应技能独立分发；修改入口或新增参考后，按[维护说明](docs/维护说明.md)核对分发清单、本地引用及受影响行为。执行或评审流程时按需读[防编造与范围核查](docs/防编造与范围核查.md)。
-
-修改图源后按维护说明使用 Archify 交付核验，保留实际浏览器结果；公开的规则和图源使用脱敏材料。全局 hooks 和角色配置需要专项授权。
-
-维护者本机按职责选模型。分析、方案和独立复审默认使用 GPT-6.2 Astra（`gpt-6.2-astra`）与 `max`，实施和执行验证默认使用 GPT-6.2 Sol（`gpt-6.2-sol`）与 `xhigh`。用户当次明确指定的模型或档位优先，固定对照按试次冻结设置执行。当前会话符合职责时直接承担。需要委派且宿主支持选择时，传入明确的模型和推理参数并核对实际生效设置，失败时说明具体缺口。
+- 实质任务读取 [默认工作流技能](skills/work-eval/SKILL.md)。新计划统一放项目根 `.plan/`，按 [任务跟踪约定](docs/agents/issue-tracker.md) 定位与更新。
+- 改动验证后按宿主 `GIT.md`（无宿主规则见 [Git 提交与推送范围](skills/work-eval/references/execution-and-recovery.md#git-提交与推送范围)）交付；新增或改名分发文件须更新 `release-files.txt`。
+- 修改验收协议前先在 [问题与失败清单](docs/问题与失败清单.md) 登记风险与约束；提交前跑通 `python3 scripts/verify_protocol.py`、`python3 scripts/verify_release.py --root . --manifest release-files.txt` 与 `python3 scripts/verify_agent_docs.py`。
+- 图源改后按 [维护说明](docs/维护说明.md) 用 Archify 检查并保留脱敏浏览器证据；全局 hooks 与角色配置变更须专项授权。
+- 本机默认选型：分析/方案/独立复审用 `gpt-6.2-astra`（`max`），实施/验证用 `gpt-6.2-sol`（`xhigh`），用户明示或固定对照冻结配置除外；委派时传入并核对实际生效模型与推理档位。
 
 ## 按任务读取
-
-- 任务分诊：使用 [五个默认标签](docs/agents/triage-labels.md)。
-- 领域探索或架构决策：先读 [领域文档约定](docs/agents/domain.md)，采用根 `GLOSSARY.md` 与 `docs/adr/`。
-- 文档任务：使用宿主规则指定的文档入口；宿主未提供入口时，使用[文档编写与维护技能](skills/doc-maintenance/SKILL.md)。
+- 任务分诊：[五个默认标签](docs/agents/triage-labels.md)
+- 领域与决策：[领域文档约定](docs/agents/domain.md)（根 `GLOSSARY.md` 与 `docs/adr/`）
+- 文档任务：优先宿主指定入口，否则用 [文档编写与维护技能](skills/doc-maintenance/SKILL.md)
+- 核查防编造与维护细节：按需读 [防编造与范围核查](docs/防编造与范围核查.md)、[维护说明](docs/维护说明.md)
