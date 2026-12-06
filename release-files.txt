@@ -31,6 +31,7 @@ examples/README.md
 examples/run_demo.py
 scripts/verify_protocol.py
 scripts/verify_release.py
+scripts/verify_agent_docs.py
 skills/work-eval/LICENSE.txt
 skills/work-eval/SKILL.md
 skills/work-eval/references/cli-reference.md
