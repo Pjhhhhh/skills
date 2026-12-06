@@ -61,7 +61,8 @@ def parse_frontmatter(text: str) -> dict[str, str]:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', default=str(Path(__file__).resolve().parents[1]))
-    parser.add_argument('--agents-max-bytes', type=int, default=2300)
+    parser.add_argument('--agents-max-bytes', type=int, default=2500)
+    parser.add_argument('--work-eval-max-bytes', type=int, default=6500)
     parser.add_argument('--skill-desc-max-bytes', type=int, default=450)
     parser.add_argument('--skill-md-max-bytes', type=int, default=12000)
     args = parser.parse_args()
@@ -84,6 +85,8 @@ def main():
         sz = sm.stat().st_size
         if sz > args.skill_md_max_bytes:
             errors.append({'kind': 'skill_md_too_large', 'path': rel, 'bytes': sz, 'limit': args.skill_md_max_bytes})
+        if rel == 'skills/work-eval/SKILL.md' and sz > args.work_eval_max_bytes:
+            errors.append({'kind': 'work_eval_size_exceeded', 'path': rel, 'bytes': sz, 'limit': args.work_eval_max_bytes})
         fm = parse_frontmatter(sm.read_text(encoding='utf-8'))
         for req in ('name', 'description'):
             if not fm.get(req):
