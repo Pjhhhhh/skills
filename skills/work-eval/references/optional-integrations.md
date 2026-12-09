@@ -15,25 +15,27 @@
 
 驱动实际应用、生成或维护项目验证入口、性能测量、变更影响和反复错误约束，见[pstack接入规则](pstack.md)。
 
-## Understand-Anything：系统理解
+## 代码导航与图示交付
 
-[Understand-Anything](https://github.com/Egonex-AI/Understand-Anything)用于开发、运维查看、排障、评审和交接中的系统理解，帮助查询模块职责、架构层次、依赖链路与业务流程。优先遵循用户或项目已有的工具选择，按当前问题选择入口。
+优先遵循用户或项目已有的图源与工具选择；仅当图形比文本更直观时制图，跨工具接力时核对输入格式兼容。
 
-1. 确定实际项目根、当前分支和问题范围，再按当前有效技能定位图谱：已有 `.understand-anything/` 目录时沿用，否则使用 `.ua/`。复用相关图谱前，核对其记录的 `project.gitCommitHash`，以及项目范围内的已提交差异、staged、unstaged 和 untracked 变化，比较时排除图谱生成物。图谱提交或 Git 元数据不可用时，说明缺口并转查关键源码；存在相关变化时，标明图谱可能遗漏的内容，按本次目标决定是否更新。
-2. 按问题选择入口，并读取对应技能；名称与命令前缀以当前宿主提供的入口为准。
+1. **图示 5 层选型**：
+   - 日常文档小图（README/方案评审/模块内流程）：直接写 Markdown Mermaid，零额外文件。
+   - 项目总览/路由/依赖/部署：优先项目轻量脚本生成（从源码提取）或 `archify` 导出静态 SVG 嵌文档。
+   - 核心业务主链路/数据流：用 `archify`（`specs/*.json` 为单一图源，输出交互 HTML），每业务域最多 1 张。
+   - 对外汇报、特种图表（架构 Delta/甘特/泳道/桑基/象限/轴测）或 `.drawio`/`.excalidraw`/PlantUML 转换：用 `diagram-design`。
+   - 对话内临时演示原理：由宿主内联能力即时展示，**不落盘进仓库**。
+2. **常驻图边界与更新触发**：单项目常驻核心图控制在 6~10 张以内（仅留系统/路由/部署总览与各业务域端到端主链路）；仅在新增应用/服务、调整外部接入链路、重构核心状态机或模块边界时更新；日常修 Bug、改字段、补测试不刷图，不按单表或细分子功能拆大图。
+3. **代码知识图谱（禁止常驻仓库）**：不长期保留或提交 `graphify-out/`、`.ua/` 与离线源码 HTML 镜像；中小仓直接查源码（`rg`/IDE），代码架构体检优先 `archify code-analysis`。仅在跨模块大重构或用户显式要求时按需使用 `graphify`（临时输出到任务临时目录，用完即清；复查已有图谱时优先读 `graphify-out/wiki/index.md`，广域审查才用 `GRAPH_REPORT.md`，行为与正确性须核对源码或运行证据）。
 
-   | 入口 | 选择条件 |
-   | --- | --- |
-   | `understand-chat` / `understand-explain` | 查询模块职责、依赖或调用链，或深入讲解具体文件、函数与模块；只读取相关子图和必要源码 |
-   | `understand-domain` | 理解业务域、流程与步骤；有相关图谱时派生，无图时可独立轻量扫描 |
-   | `understand-diff` | 结合实际 diff 查询变更影响和风险线索，结果纳入原代码审查和测试 |
-   | `understand-onboard` | 需要交接或学习指南时生成导览；普通运维查看直接选择适合问题的查询或讲解入口 |
-   | `understand-dashboard` | 需要可视化浏览已有图谱或按已有导览查看系统时打开，也适用于运维查看 |
-   | `understand` | 本次目标需要新建或增量更新图谱，且读写范围已获授权时使用 |
+<a id="egm-设计稿盲审与漂移核对"></a>
 
-3. 建图、更新或扫描前，核对实际输出根目录和读写范围，包括技能可能采用的 worktree 重定向；安装、构建、清理、auto-update 和 hooks 按目标项目规则及当前授权执行。沿图谱中的语义总结和关系定位材料，关键结论核对当前源码、配置及实际 diff；判断运行状态或故障时，再核对日志、监控或实测证据。
+## Elephant-Goldfish Model（EGM）：设计稿盲审与漂移核对
 
-Graphify 适合关系、路径与跨资料查询，Understand-Anything 适合代码讲解、架构层次与业务导览；先复用已有且适合问题的图谱，需要互补能力时再组合。Archify 与 diagram-design 承担图示交付，跨工具交接时核对输入格式是否兼容。精确用法见各工具当前有效技能。
+1. **可选性质与显式调用边界**：[Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model) 为可选第三方插件，其技能声明 `disable-model-invocation: true`，路由指针不构成调用授权；仅在用户显式调用 `/egm:*` 或明确授权且宿主支持零历史上下文只读子代理时启用，未安装或宿主不支持隔离时沿用既有评审方法。
+2. **适用入口与串联位置**：大型特性编码前对设计文档、RFC、规格书（如 `to-spec` 或 `/egm:egm-draft` 产物）及实施计划做盲审时使用 `/egm:egm-review` 或 `/egm:egm-review-loop`（传入 `GLOSSARY.md`、`docs/adr/` 与关联源码作 `GoldfishContext`），配合 `/egm:egm-resolve` 裁决修改；核对已有设计文档与源码一致性时使用 `/egm:egm-drift-report`，输出可作为 `doc-maintenance` 定期巡检线索。
+3. **产物路径与风格边界**：过程草稿与审查/漂移报告写入任务临时目录或会话 artifact 目录，不污染仓库根目录；输出语言与最终文档交付遵循宿主有效规则，保留其先指出风险与缺口的客观审查标准。
+4. **去重与收口边界**：EGM 仅覆盖编码前设计与文档漂移盘点，不替代代码审查、变更影响分析与真实运行测试；定稿后交回 `work-eval`、`to-tickets`/`implement`、`app-acceptance` 与 `code-review`/OCR 完成交付。日常中小迭代与修 Bug 不叠加 `egm-lite`，不与 `poteto-mode` 同轮叠开，也不主动以 `egm-bootstrap` 批量覆盖仓库 `README.md`。
 
 ## REA：发布产物与运行时取证
 
