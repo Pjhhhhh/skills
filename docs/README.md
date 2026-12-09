@@ -23,7 +23,7 @@
 
 ## 其他技能、插件与工具
 
-需要系统理解、发布产物取证、OCR 审查或绘图等能力时，查[可选接入说明](../skills/work-eval/references/optional-integrations.md)。
+需要代码导航、图示交付、发布产物取证或 OCR 审查等能力时，查[可选接入说明](../skills/work-eval/references/optional-integrations.md)。
 
 ## 验证与维护
 
