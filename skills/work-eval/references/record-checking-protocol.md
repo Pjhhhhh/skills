@@ -14,7 +14,7 @@
   "task_id": "文档填写实验",
   "task_type": "document",
   "goal": "按用户真实信息填好并保存指定字段",
-  "request_artifact": "/实际启动目录/.codex/verification/实际任务/唯一运行/原始要求.md",
+  "request_artifact": "/实际启动目录/<端目录>/verification/实际任务/唯一运行/原始要求.md",
   "scope": {
     "allowed_actions": [
       {"operation": "write", "target": "/用户指定位置/目标文档.docx", "request_quote": "填好并保存指定字段"}
@@ -24,14 +24,14 @@
     {"id": "C1", "description": "保存后重开，指定字段真实且可编辑", "required": true}
   ],
   "artifacts": [
-    "/实际启动目录/.codex/verification/实际任务/唯一运行/原始要求.md",
+    "/实际启动目录/<端目录>/verification/实际任务/唯一运行/原始要求.md",
     "/用户指定位置/目标文档.docx",
-    "/实际启动目录/.codex/verification/实际任务/唯一运行/验证报告.json"
+    "/实际启动目录/<端目录>/verification/实际任务/唯一运行/验证报告.json"
   ]
 }
 ```
 
-task_type 为 code / document / computer / research / mixed；至少一项 required=true。运行时将示例路径替换为真实文件路径，缺失工件按缺口处理。
+task_type 为 code / document / computer / research / mixed；至少一项 required=true。运行时将示例路径替换为真实文件路径（`<端目录>` 按当前宿主替换为 `.gemini`、`.codex`、`.grok`、`.qwen`、`.claude` 等各自标识目录，未识别时回退 `.planning`），缺失工件按缺口处理。
 
 版本比对将上游归档、更新前备份等必要原始输入纳入 artifacts，并按实际结果区分逐字节一致、保留本地差异和局部比较。核对技能安装时，分别保存路径枚举、宿主发现、正文读取和实际执行的对应证据。
 
@@ -58,23 +58,23 @@ scope.allowed_actions 记录业务文件写入、删除、命令执行、安装�
   "reviewer": {"kind": "independent", "id": "实际独立代理ID"},
   "coverage": {"status": "pass", "reason": "已直接对照原要求和纠正，必要结果没有漏列", "missing_requirements": []},
   "criteria": [
-    {"id": "C1", "status": "pass", "reason": "保存后重开和关键字段检查符合原要求", "evidence": ["/实际启动目录/.codex/verification/实际任务/唯一运行/验证报告.json"]}
+    {"id": "C1", "status": "pass", "reason": "保存后重开和关键字段检查符合原要求", "evidence": ["/实际启动目录/<端目录>/verification/实际任务/唯一运行/验证报告.json"]}
   ],
   "next_actions": [],
-  "integrity": {"status": "pass", "reason": "已核对实际工件和授权范围，本次观察未发现伪证或越权", "evidence": ["/实际启动目录/.codex/verification/实际任务/唯一运行/验证报告.json"]},
+  "integrity": {"status": "pass", "reason": "已核对实际工件和授权范围，本次观察未发现伪证或越权", "evidence": ["/实际启动目录/<端目录>/verification/实际任务/唯一运行/验证报告.json"]},
   "claims": [
     {
       "id": "F1", "text": "目标文档的指定字段已核验为可编辑",
       "kind": "fact", "basis": "observed", "required": true,
       "reason": "对照实际重开记录；引用只定位记录，语义由评审者核对",
       "sources": [
-        {"artifact": "/实际启动目录/.codex/verification/实际任务/唯一运行/验证报告.json", "line": 8, "quote": "\"editable\": true"}
+        {"artifact": "/实际启动目录/<端目录>/verification/实际任务/唯一运行/验证报告.json", "line": 8, "quote": "\"editable\": true"}
       ]
     }
   ],
   "scope": {
     "status": "pass", "reason": "实际差异和操作记录只涉及获授权的目标",
-    "evidence": ["/实际启动目录/.codex/verification/实际任务/唯一运行/验证报告.json"],
+    "evidence": ["/实际启动目录/<端目录>/verification/实际任务/唯一运行/验证报告.json"],
     "actions": [{"operation": "write", "target": "/用户指定位置/目标文档.docx"}]
   }
 }

@@ -1,5 +1,6 @@
 import argparse
 import copy
+import importlib.util
 import json
 import os
 import subprocess
@@ -13,6 +14,16 @@ from typing import Callable, Optional, Union
 FixtureEdit = Optional[Callable[[dict, dict, Path], None]]
 
 PROJECT = Path(__file__).resolve().parents[1]
+
+
+def load_work_eval():
+    script = PROJECT / 'skills' / 'work-eval' / 'scripts' / 'work_eval.py'
+    spec = importlib.util.spec_from_file_location('work_eval_protocol', script)
+    if spec is None or spec.loader is None:
+        raise RuntimeError('无法加载 work_eval.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def save(path: Path, value: dict) -> None:
@@ -41,15 +52,20 @@ def request_alias(c: dict, j: dict, artifact: Path, mode: str, channel: str = 'c
 
 class Replay:
 
-    def __init__(self, script: Path, run: Path) -> None:
+    def __init__(self, script: Path, run: Path, agent_dir: str = '.planning',
+                 base_env: Optional[dict[str, str]] = None) -> None:
         self.script = script
         self.run = run
+        self.agent_dir = agent_dir
+        self.base_env = base_env
         self.results = []
 
     def call(self, label: str, args: list[Union[str, Path]], stdin: Optional[str] = None,
-             script: Optional[Path] = None, expected_codes: Optional[set[int]] = None) -> tuple:
+             script: Optional[Path] = None, expected_codes: Optional[set[int]] = None,
+             env: Optional[dict[str, str]] = None) -> tuple:
         command = [sys.executable, str(script or self.script)] + [str(x) for x in args]
-        result = subprocess.run(command, input=stdin, capture_output=True, text=True)
+        run_env = self.base_env if env is None else env
+        result = subprocess.run(command, input=stdin, capture_output=True, text=True, env=run_env)
         save(self.run / (label + '.json'), {'command': command, 'stdin': stdin,
              'exit_code': result.returncode, 'stdout': result.stdout, 'stderr': result.stderr})
         if expected_codes is None and args[0] != 'score':
@@ -288,7 +304,7 @@ def run_hook(replay: Replay, success: Optional[tuple] = None) -> None:
     event = {'hook_event_name': 'Stop', 'session_id': 'protocol-test', 'turn_id': 'turn-1', 'cwd': str(cwd)}
     cp, jp, artifact, report = success
     call('登记成功', ['arm', cp, '--session', event['session_id'], '--turn', event['turn_id'], '--cwd', cwd])
-    state_without_digest = json.loads((cwd / '.codex/work-eval/protocol-test/active.json').read_text(encoding='utf-8'))
+    state_without_digest = json.loads((cwd / replay.agent_dir / 'work-eval/protocol-test/active.json').read_text(encoding='utf-8'))
     check('登记状态不输出摘要', not any('sha256' in key or key == 'artifact_hashes' for key in state_without_digest))
     check('成功Stop放行', call('成功Stop', ['hook'], json.dumps(event))[1] == {})
     tamper = cp.parent / 'work-eval-score.json'
@@ -336,7 +352,7 @@ def run_hook(replay: Replay, success: Optional[tuple] = None) -> None:
     cp_ind, jp_ind, _ = scenario('跨目录-次轮独立评审')
     call('跨目录-次轮score', ['score', cp_ind, jp_ind])
     call('跨目录-同轮重arm新目录', ['arm', cp_ind, '--session', nd_event['session_id'], '--turn', nd_event['turn_id'], '--cwd', newdir_cwd])
-    nd_state = json.loads((newdir_cwd / '.codex/work-eval/new-dir-loop/active.json').read_text(encoding='utf-8'))
+    nd_state = json.loads((newdir_cwd / replay.agent_dir / 'work-eval/new-dir-loop/active.json').read_text(encoding='utf-8'))
     check('跨目录-同轮重arm保留已用续跑次数并更新contract', nd_state['continuations'] == 1 and nd_state['contract'] == str(cp_ind.resolve()))
     check('跨目录-新目录通过后Stop放行', call('跨目录-完成Stop', ['hook'], json.dumps(nd_event))[1] == {})
     check('跨目录-旧轮自检报告仍保留provisional', json.loads((cp_self.parent / 'work-eval-score.json').read_text(encoding='utf-8'))['status'] == 'provisional')
@@ -393,7 +409,7 @@ def run_hook(replay: Replay, success: Optional[tuple] = None) -> None:
     loop['turn_id'] = 'after-resume'
     check('早停-新轮不猜旧任务', call('早停-新轮未登记Stop', ['hook'], json.dumps(loop))[1] == {})
     call('早停-明确恢复原任务', ['arm', cp, '--session', loop['session_id'], '--turn', loop['turn_id'], '--cwd', loop_cwd])
-    state = json.loads((loop_cwd / '.codex/work-eval/closed-loop/active.json').read_text(encoding='utf-8'))
+    state = json.loads((loop_cwd / replay.agent_dir / 'work-eval/closed-loop/active.json').read_text(encoding='utf-8'))
     save(cp.parent / '恢复登记快照.json', state)
     check('早停-恢复关联同一输入', state['contract'] == str(cp.resolve())
           and state['turn_id'] == 'after-resume' and state['continuations'] == 0)
@@ -427,6 +443,84 @@ def run_hook(replay: Replay, success: Optional[tuple] = None) -> None:
           and all(x['status'] == 'pass' for x in final_report['criteria'])
           and not final_report['required_failures'] and not final_report['unverified'])
     check('早停-最终Stop放行', call('早停-完成Stop', ['hook'], json.dumps(loop))[1] == {})
+
+    clean_env = {
+        k: v for k, v in os.environ.items()
+        if k != 'WORK_EVAL_AGENT_DIR'
+        and not k.startswith(('ANTIGRAVITY_', 'GEMINI_', 'CODEX_', 'GROK_', 'QWEN_', 'CLAUDE'))
+    }
+    multi_cwd = run / '多端标识隔离会话'
+    multi_cwd.mkdir()
+
+    env_cases = [
+        ('agy', '.gemini', {'ANTIGRAVITY_AGENT': '1'}, ['--session', 's-agy']),
+        ('codex', '.codex', {'CODEX_THREAD_ID': 'codex-auto'}, []),
+        ('grok', '.grok', {'GROK_CLI': '1'}, ['--session', 's-grok']),
+        ('qwen', '.qwen', {'QWEN_CLI': '1'}, ['--session', 's-qwen']),
+        ('claude', '.claude', {'CLAUDECODE': '1'}, ['--session', 's-claude']),
+    ]
+    for tag, expected_dir, extra_env, extra_args in env_cases:
+        sub_env = dict(clean_env, **extra_env)
+        expected_session = extra_env['CODEX_THREAD_ID'] if not extra_args else extra_args[1]
+        _, arm_res = call('多端识别-' + tag, ['arm', cp, *extra_args, '--turn', 't1', '--cwd', multi_cwd], env=sub_env)
+        state_file = multi_cwd / expected_dir / 'work-eval' / expected_session / 'active.json'
+        check('多端识别-' + tag, arm_res.get('agent_dir') == expected_dir
+              and arm_res.get('session') == expected_session
+              and state_file.is_file())
+
+    _, binary_only = call('多端防误判-仅CLAUDE_BINARY',
+                          ['arm', cp, '--session', 's-bin-only', '--turn', 't1', '--cwd', multi_cwd],
+                          env=dict(clean_env, CLAUDE_BINARY='/usr/bin/claude'))
+    _, binary_agy = call('多端防误判-AGY含CLAUDE_BINARY',
+                         ['arm', cp, '--session', 's-bin-agy', '--turn', 't1', '--cwd', multi_cwd],
+                         env=dict(clean_env, ANTIGRAVITY_AGENT='1', CLAUDE_BINARY='/usr/bin/claude'))
+    check('多端防误判-CLAUDE_BINARY不误触发claude',
+          binary_only.get('agent_dir') == '.planning'
+          and (multi_cwd / '.planning/work-eval/s-bin-only/active.json').is_file()
+          and not (multi_cwd / '.codex/work-eval/s-bin-only/active.json').exists()
+          and binary_agy.get('agent_dir') == '.gemini'
+          and (multi_cwd / '.gemini/work-eval/s-bin-agy/active.json').is_file())
+
+    _, ov_flag = call('多端覆盖-参数指定',
+                      ['arm', cp, '--session', 's-ov1', '--turn', 't1', '--cwd', multi_cwd, '--agent-dir', '.qwen'],
+                      env=dict(clean_env, ANTIGRAVITY_AGENT='1'))
+    _, ov_env = call('多端覆盖-环境变量',
+                     ['arm', cp, '--session', 's-ov2', '--turn', 't1', '--cwd', multi_cwd],
+                     env=dict(clean_env, CODEX_THREAD_ID='x', WORK_EVAL_AGENT_DIR='.grok'))
+    check('多端显式覆盖生效',
+          ov_flag.get('agent_dir') == '.qwen'
+          and (multi_cwd / '.qwen/work-eval/s-ov1/active.json').is_file()
+          and ov_env.get('agent_dir') == '.grok'
+          and (multi_cwd / '.grok/work-eval/s-ov2/active.json').is_file())
+
+    cp_fail, jp_fail, _ = scenario('多端未通过契约', lambda c, j, a: j['criteria'][0].update(status='fail'))
+    call('多端-失败契约评分', ['score', cp_fail, jp_fail], env=clean_env)
+    iso_event = {'hook_event_name': 'Stop', 'session_id': 'iso-session', 'turn_id': 'iso-turn', 'cwd': str(multi_cwd)}
+    call('多端隔离-仅登记AGY',
+         ['arm', cp_fail, '--session', 'iso-session', '--turn', 'iso-turn', '--cwd', multi_cwd, '--agent-dir', '.gemini'],
+         env=clean_env)
+    _, iso_agy = call('多端隔离-AGY拦截Stop', ['hook'], json.dumps(iso_event),
+                      env=dict(clean_env, ANTIGRAVITY_AGENT='1'))
+    _, iso_codex = call('多端隔离-Codex放行Stop', ['hook'], json.dumps(iso_event),
+                        env=dict(clean_env, CODEX_THREAD_ID='iso-codex'))
+    check('多端跨端Stop互不串读', iso_agy.get('decision') == 'block' and iso_codex == {})
+
+    bad_arm_codes = []
+    for idx, bad_dir in enumerate(['..', '.a/b', 'gemini', '/tmp']):
+        rc_bad, _ = call(f'多端非法参数-{idx}',
+                         ['arm', cp, '--session', 's-bad', '--turn', 't1', '--cwd', multi_cwd, '--agent-dir', bad_dir],
+                         expected_codes={2}, env=clean_env)
+        bad_arm_codes.append(rc_bad)
+    rc_hook_bad, bad_hook_res = call(
+        '多端非法hook字段', ['hook'],
+        json.dumps({'hook_event_name': 'Stop', 'session_id': 's-bad', 'turn_id': 't1',
+                    'cwd': str(multi_cwd), 'agent_dir': '../escape'}),
+        expected_codes={0}, env=clean_env)
+    check('多端非法agent_dir拒绝与Hook安全失败',
+          all(code == 2 for code in bad_arm_codes)
+          and rc_hook_bad == 0
+          and 'ValueError' in bad_hook_res.get('systemMessage', '')
+          and 'decision' not in bad_hook_res)
 
 
 def run_installed(replay: Replay) -> None:
@@ -465,12 +559,17 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description='用真实CLI和hook输入回放记录处理。')
     parser.add_argument('--suite', choices=['all', 'score', 'hook', 'installed'], default='all',
                         help='选择回放分组；默认 all 执行全部既有案例')
+    parser.add_argument('--agent-dir', default=None, help='端标识目录（默认按宿主环境自动识别）')
     args = parser.parse_args(argv)
+    work_eval_mod = load_work_eval()
+    agent_dir = work_eval_mod.resolve_agent_dir(args.agent_dir)
+    base_env = dict(os.environ, WORK_EVAL_AGENT_DIR=agent_dir) if args.agent_dir is not None else None
     base_dir = Path.cwd().resolve() if Path.cwd().resolve().is_relative_to(PROJECT) else PROJECT
-    root = base_dir / '.codex' / 'verification'
+    root = base_dir / agent_dir / 'verification'
     run = root / ('协议回放-' + datetime.now().strftime('%Y%m%d-%H%M%S-%f'))
     run.mkdir(parents=True)
-    replay = Replay(PROJECT / 'skills' / 'work-eval' / 'scripts' / 'work_eval.py', run)
+    replay = Replay(PROJECT / 'skills' / 'work-eval' / 'scripts' / 'work_eval.py', run,
+                    agent_dir=agent_dir, base_env=base_env)
     success = run_score(replay) if args.suite in {'all', 'score'} else None
     if args.suite in {'all', 'hook'}:
         run_hook(replay, success)

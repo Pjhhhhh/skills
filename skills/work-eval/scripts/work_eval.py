@@ -5,13 +5,35 @@ import re
 import sys
 import uuid
 from pathlib import Path
-from typing import Any, Union
+from typing import Any, Optional, Union
 
 PathLike = Union[str, Path]
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 RESERVED_ACTION_IDS = {"coverage", "integrity", "scope", "binding", "protocol"}
 SESSION_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
+AGENT_DIR_RE = re.compile(r"\.[A-Za-z0-9][A-Za-z0-9_-]{0,31}")
+HOST_SESSION_ENV_RULES = (
+    (".gemini", ("ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_APP_DATA_DIR", "GEMINI_CLI")),
+    (".codex", ("CODEX_THREAD_ID", "CODEX_SANDBOX", "CODEX_CI")),
+    (".grok", ("GROK_SESSION_ID", "GROK_CLI")),
+    (".qwen", ("QWEN_SESSION_ID", "QWEN_CODE_SESSION_ID", "QWEN_CLI")),
+    (".claude", ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_SESSION_ID")),
+)
+HOST_HOME_ENV_RULES = (
+    (".gemini", ("GEMINI_HOME",)),
+    (".codex", ("CODEX_HOME",)),
+    (".grok", ("GROK_HOME",)),
+    (".qwen", ("QWEN_HOME",)),
+    (".claude", ("CLAUDE_CONFIG_DIR",)),
+)
+HOST_SESSION_ID_ENVS = {
+    ".gemini": ("ANTIGRAVITY_CONVERSATION_ID",),
+    ".codex": ("CODEX_THREAD_ID",),
+    ".grok": ("GROK_SESSION_ID",),
+    ".qwen": ("QWEN_SESSION_ID", "QWEN_CODE_SESSION_ID"),
+    ".claude": ("CLAUDE_SESSION_ID",),
+}
 
 
 def action_key(item: dict[str, Any]) -> tuple[str, str]:
@@ -355,13 +377,49 @@ def maintenance_scope(cwd: PathLike) -> bool:
             and Path(cwd).resolve().is_relative_to(PROJECT_ROOT))
 
 
-def state_path(cwd: PathLike, session: str) -> Path:
+def validate_agent_dir(value: Any) -> str:
+    if not isinstance(value, str) or not AGENT_DIR_RE.fullmatch(value):
+        raise ValueError("agent_dir无效：须为单级点目录名（如 .gemini、.codex、.planning）")
+    return value
+
+
+def resolve_agent_dir(explicit: Any = None, env: Optional[dict[str, str]] = None) -> str:
+    if explicit is not None:
+        return validate_agent_dir(explicit)
+    source = os.environ if env is None else env
+    override = source.get("WORK_EVAL_AGENT_DIR")
+    if override:
+        return validate_agent_dir(override)
+    for rules in (HOST_SESSION_ENV_RULES, HOST_HOME_ENV_RULES):
+        for agent_dir, keys in rules:
+            if any(source.get(key) for key in keys):
+                return agent_dir
+    return ".planning"
+
+
+def default_session(agent_dir: Optional[str] = None, env: Optional[dict[str, str]] = None) -> Optional[str]:
+    source = os.environ if env is None else env
+    target_dir = resolve_agent_dir(agent_dir, source)
+    for key in HOST_SESSION_ID_ENVS.get(target_dir, ()):
+        value = source.get(key)
+        if value:
+            return value
+    for keys in HOST_SESSION_ID_ENVS.values():
+        for key in keys:
+            value = source.get(key)
+            if value:
+                return value
+    return None
+
+
+def state_path(cwd: PathLike, session: str, agent_dir: Any = None) -> Path:
     if not isinstance(session, str) or not SESSION_ID_RE.fullmatch(session):
         raise ValueError("session id无效")
+    resolved_dir = resolve_agent_dir(agent_dir)
     cwd = Path(cwd).resolve()
     if not maintenance_scope(cwd):
         raise ValueError("登记与状态仅允许在skills项目内")
-    path = cwd / ".codex" / "work-eval" / session / "active.json"
+    path = cwd / resolved_dir / "work-eval" / session / "active.json"
     if not path.resolve().is_relative_to(cwd):
         raise ValueError("评分状态路径越出会话目录")
     return path
@@ -375,7 +433,7 @@ def hook(event: dict[str, Any]) -> dict[str, Any]:
             or not isinstance(session, str) or not SESSION_ID_RE.fullmatch(session)
             or not isinstance(turn, str) or not turn):
         return {}
-    path = state_path(cwd, session)
+    path = state_path(cwd, session, agent_dir=event.get("agent_dir"))
     if not path.is_file():
         return {}
     state = load(path)
@@ -417,16 +475,18 @@ def main() -> int:
     sub = parser.add_subparsers(dest="action", required=True)
     arm = sub.add_parser("arm")
     arm.add_argument("contract", type=Path)
-    arm.add_argument("--session", default=os.environ.get("CODEX_THREAD_ID"))
+    arm.add_argument("--session", default=None)
     arm.add_argument("--turn", required=True)
     arm.add_argument("--cwd", type=Path, default=Path.cwd())
+    arm.add_argument("--agent-dir", default=None, help="端标识目录（如 .gemini/.codex/.grok/.qwen/.claude；默认按宿主环境自动识别）")
     scoring = sub.add_parser("score")
     scoring.add_argument("contract", type=Path)
     scoring.add_argument("judgment", type=Path)
     release = sub.add_parser("release")
-    release.add_argument("--session", default=os.environ.get("CODEX_THREAD_ID"))
+    release.add_argument("--session", default=None)
     release.add_argument("--turn", required=True)
     release.add_argument("--cwd", type=Path, default=Path.cwd())
+    release.add_argument("--agent-dir", default=None, help="端标识目录（如 .gemini/.codex/.grok/.qwen/.claude；默认按宿主环境自动识别）")
     release.add_argument("--reason", choices=["user_stop", "external_block", "hard_budget"], required=True)
     release.add_argument("--detail", required=True)
     sub.add_parser("hook")
@@ -441,16 +501,21 @@ def main() -> int:
             contract_data(args.contract)
             if not args.turn.strip():
                 raise ValueError("turn不能为空")
-            path = state_path(args.cwd, args.session)
+            agent_dir = resolve_agent_dir(args.agent_dir)
+            session = args.session if args.session is not None else default_session(agent_dir)
+            path = state_path(args.cwd, session, agent_dir=agent_dir)
             previous = load(path) if path.is_file() else {}
-            same_turn = previous.get("session_id") == args.session and previous.get("turn_id") == args.turn
+            same_turn = previous.get("session_id") == session and previous.get("turn_id") == args.turn
             continuations = previous.get("continuations", 0) if same_turn else 0
-            write_json(path, {"session_id": args.session, "turn_id": args.turn,
+            write_json(path, {"session_id": session, "turn_id": args.turn,
                        "contract": str(args.contract.resolve()),
                        "continuations": continuations})
-            result = {"armed": True, "session": args.session, "turn": args.turn}
+            result = {"armed": True, "session": session, "turn": args.turn,
+                      "agent_dir": agent_dir, "state_path": str(path)}
         elif args.action == "release":
-            path = state_path(args.cwd, args.session)
+            agent_dir = resolve_agent_dir(args.agent_dir)
+            session = args.session if args.session is not None else default_session(agent_dir)
+            path = state_path(args.cwd, session, agent_dir=agent_dir)
             state = load(path)
             if state.get("turn_id") != args.turn or not args.detail.strip():
                 raise ValueError("退出需匹配当前turn并说明原因")

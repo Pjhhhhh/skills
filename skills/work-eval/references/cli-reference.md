@@ -32,7 +32,7 @@ python3 /实际技能目录/scripts/work_eval.py score 任务要求文件 评审
 python3 /维护仓库根/skills/work-eval/scripts/work_eval.py arm 任务要求文件 --session 实际会话ID --turn 实际轮次ID --cwd 启动目录
 ```
 
-成功后输出 `armed: true`，写入启动目录的 `.codex/work-eval/实际会话ID/active.json`。核对其中的输入路径、会话和轮次；同轮重新登记时沿用已使用的续跑次数。登记失败时，按错误详情核对输入文件、会话与轮次、启动目录及仓库布局。
+支持按当前宿主环境变量自动识别端目录（`.gemini`/`.codex`/`.grok`/`.qwen`/`.claude`，未识别时回退 `.planning`），也可用 `--agent-dir <端目录>` 或 `WORK_EVAL_AGENT_DIR` 显式指定；`--session` 未传时按当前端环境变量自动读取会话 ID。成功后输出 `armed: true` 与实际 `agent_dir`、`state_path`，写入启动目录的 `<端目录>/work-eval/实际会话ID/active.json`。核对其中的输入路径、会话和轮次；同轮重新登记时沿用已使用的续跑次数。登记失败时，按错误详情核对输入文件、会话与轮次、启动目录及仓库布局。
 
 ### 保留未完成退出
 
@@ -40,7 +40,7 @@ python3 /维护仓库根/skills/work-eval/scripts/work_eval.py arm 任务要求�
 python3 /维护仓库根/skills/work-eval/scripts/work_eval.py release --session 实际会话ID --turn 实际轮次ID --cwd 启动目录 --reason external_block --detail 具体阻碍和恢复条件
 ```
 
-使用已登记的会话和轮次，`--reason` 可选 `user_stop`、`external_block` 或 `hard_budget`，`--detail` 填写原因与恢复条件。成功后输出 `released_unfinished: true`，在 `active.json` 写入 `release`，保留报告和未完成项；失败时按错误详情核对登记状态、轮次与原因。
+端目录与会话解析规则同 `arm`（支持 `--agent-dir <端目录>` 或 `WORK_EVAL_AGENT_DIR`）。使用已登记的会话和轮次，`--reason` 可选 `user_stop`、`external_block` 或 `hard_budget`，`--detail` 填写原因与恢复条件。成功后输出 `released_unfinished: true`，在 `active.json` 写入 `release`，保留报告和未完成项；失败时按错误详情核对登记状态、轮次与原因。
 
 ### 检查 Stop 协议
 
@@ -48,7 +48,7 @@ python3 /维护仓库根/skills/work-eval/scripts/work_eval.py release --session
 python3 /维护仓库根/skills/work-eval/scripts/work_eval.py hook
 ```
 
-从标准输入传入 JSON 事件。检查 Stop 时，事件使用 `hook_event_name: "Stop"`，并提供与登记状态匹配的 `session_id`、`turn_id` 和 `cwd`。
+从标准输入传入 JSON 事件。检查 Stop 时，事件使用 `hook_event_name: "Stop"`，并提供与登记状态匹配的 `session_id`、`turn_id` 和 `cwd`；`hook` 按当前端环境变量、`WORK_EVAL_AGENT_DIR` 或事件中的 `agent_dir` 定位同一端状态目录，跨端互不串读。
 
 Stop 重新检查当前记录并比较报告。存在必要缺口且本轮尚未续跑时，返回 `decision: "block"` 并将 `continuations` 设为 `1`；在新的独立运行目录完成修复与重评后，用相同 `--session`、`--turn` 和 `--cwd` 重新 `arm` 新目录的 `contract`（不会重置已用续跑次数）。已续跑一次，或事件中的 `stop_hook_active` 为 `true` 时，若最新绑定记录仍未 `pass`，返回未完成提示，按提示处理具体缺口。
 
@@ -62,7 +62,7 @@ Stop 重新检查当前记录并比较报告。存在必要缺口且本轮尚未
 python3 scripts/verify_protocol.py
 ```
 
-核对本次报告的 `cases`、`pass` 和实际命令结果。输入、命令、退出码和输出保存在 `.codex/verification/协议回放-时间/`，操作说明见[维护说明](https://github.com/Pjhhhhh/skills/blob/main/docs/维护说明.md#重放协议)。
+核对本次报告的 `cases`、`pass` 和实际命令结果。输入、命令、退出码和输出保存在 `<端目录>/verification/协议回放-时间/`（默认按当前端解析，未识别时回退 `.planning`，可用 `--agent-dir` 指定），操作说明见[维护说明](https://github.com/Pjhhhhh/skills/blob/main/docs/维护说明.md#重放协议)。
 
 ## 恢复同一任务
 

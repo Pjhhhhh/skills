@@ -1,6 +1,10 @@
 # @author Pjh
 .codex/
+.gemini/
+.grok/
+.claude/
 .plan/
+.planning/
 __pycache__/
 *.pyc
 .DS_Store

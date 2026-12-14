@@ -22,7 +22,7 @@
 
 定期巡检、跨多页整理或存在业务取舍/疑似实现偏差时：
 
-1. 在当前任务临时目录（如 `.codex/tmp/<任务标识>/doc-review-<timestamp>.html`，无任务目录时解析 `$TMPDIR`；**绝不写入仓库正式目录**）写入自包含 HTML 诊断报告；单轮按用户要求也可输出精简候选卡片清单。
+1. 在当前任务临时目录（按当前端规则写入各自标识目录 `<端目录>/tmp/<任务标识>/doc-review-<timestamp>.html`，如 `.gemini/tmp/`、`.codex/tmp/`、`.grok/tmp/`、`.qwen/tmp/`、`.claude/tmp/`；无任务目录时解析 `$TMPDIR`；**绝不写入仓库正式目录**）写入自包含 HTML 诊断报告；单轮按用户要求也可输出精简候选卡片清单。
 2. 每张候选卡写清四项并附优先级徽章（`Strong` / `Worth cleaning` / `Needs decision`）：
    - **涉及文件**与具体位置；
    - **当前问题**：对人类理解或 AI 执行造成的实际干扰；
