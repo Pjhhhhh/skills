@@ -1,3 +1,5 @@
+import argparse
+import importlib.util
 import json
 import subprocess
 import sys
@@ -5,13 +7,27 @@ from datetime import datetime
 from pathlib import Path
 
 
+def resolve_agent_dir(explicit=None):
+    script = Path(__file__).resolve().parents[1] / 'skills' / 'work-eval' / 'scripts' / 'work_eval.py'
+    spec = importlib.util.spec_from_file_location('work_eval_demo', script)
+    if spec is None or spec.loader is None:
+        raise RuntimeError('无法加载 work_eval.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.resolve_agent_dir(explicit)
+
+
 def save(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 
 
 def main():
+    parser = argparse.ArgumentParser(description='运行 work-eval 记录检查示例。')
+    parser.add_argument('--agent-dir', default=None, help='端标识目录（默认按当前端环境自动识别）')
+    args = parser.parse_args()
     source = Path(__file__).resolve().parents[1]
-    run = Path.cwd() / '.codex' / 'verification' / ('demo-' + datetime.now().strftime('%Y%m%d-%H%M%S-%f'))
+    agent_dir = resolve_agent_dir(args.agent_dir)
+    run = Path.cwd() / agent_dir / 'verification' / ('demo-' + datetime.now().strftime('%Y%m%d-%H%M%S-%f'))
     run.mkdir(parents=True)
     results = []
     for name, expected in [('self', 'provisional'), ('changed', 'partial')]:

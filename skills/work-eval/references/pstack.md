@@ -45,5 +45,5 @@ pstack 的项目验证、性能测量、变更影响与反复错误约束方法�
 
 - **已知缺陷回归（`pstack-tdd`）**：已有便宜、稳定的本地复现或明确要求回归测试时，用 `pstack-tdd` 先观察失败再最小修复；涉及状态转移、解析或幂等边界的已修缺陷优先补充性质测试或不变量断言；未知复杂根因仍走 `diagnosing-bugs`，新功能测试先行走 `matt-tdd`。
 - **性能排查与运行态取证**：遇到性能回退、CPU/内存异常或 trace 归因时，按当前任务所需读取 pstack 包内剧本（`<pstack>/skills/poteto-mode/playbooks/perf-issue.md`、`runtime-forensics.md`、`trace-forensics.md`；工作台桥接经 `poteto-mode` `references/` 或包目录定位，遵循全局 `AGENTS.md` 与中文/Git 规则），测量结论经 `benchmark-checklist` 核验。
-- **代码链路、历史动机与跨模块边界**：查运行调用链与分层用 `how`、查提交与 PR 设计动机用 `why`、结合两者讲解模块用 `pstack-teach`；编码前快速定签名与状态归属用 `architect`（多方案并行对比访谈仍用 `design-an-interface`），读写 `.ts`/`.tsx` 用 `typescript-best-practices`。无现成计划目录需从近期会话找回背景时可用 `recall`（已有 `.gemini/plan` 或 `.codex/plan` 时先按计划恢复）。
+- **代码链路、历史动机与跨模块边界**：查运行调用链与分层用 `how`、查提交与 PR 设计动机用 `why`、结合两者讲解模块用 `pstack-teach`；编码前快速定签名与状态归属用 `architect`（多方案并行对比访谈仍用 `design-an-interface`），读写 `.ts`/`.tsx` 用 `typescript-best-practices`。无现成计划目录需从近期会话找回背景时可用 `recall`（已有 `.gemini/plan`、`.codex/plan`、`.grok/plan`、`.qwen/plan`、`.claude/plan` 等端计划目录时先按计划恢复）。
 - **并发与状态机不变量（`create-formal-verification-skill` / `maintain-formal-verification-skill`）**：关键状态机、并发竞态或重试幂等超出常规测试范围时按需建立与同步维护项目级模型/性质检查（未安装外部证明器时采用真实代码性质测试或征求安装授权，不依赖已排除的 `statechart`）。
