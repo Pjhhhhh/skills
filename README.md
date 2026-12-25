@@ -1,48 +1,36 @@
 # skills
 
-面向代码开发、文档、电脑操作和资料研究的 Agent 技能，包含 `work-eval`、`doc-maintenance` 和 `app-acceptance`，均可独立安装和使用。
+面向代码开发、文档维护与应用验收的三项 Agent 技能，均可独立安装和使用。
+
+## 快速安装
+
+```sh
+npx skills add Pjhhhhh/skills --skill work-eval
+npx skills add Pjhhhhh/skills --skill doc-maintenance
+npx skills add Pjhhhhh/skills --skill app-acceptance
+```
+
+按任务自动触发、复制或软链安装、最小验收与更新步骤见[安装与更新](docs/安装与更新.md)。
 
 ## 技能用途
 
-### [work-eval](skills/work-eval/SKILL.md)
+- **[work-eval](skills/work-eval/SKILL.md)**：统筹需要实际执行的开发、操作与研究任务。动手前明确目标与外部验收判据，按需调用 [Matt Pocock 工程技能](skills/work-eval/references/matt-pocock.md)与 [pstack 验证方法](skills/work-eval/references/pstack.md)，交付前核对真实终态与结论依据。
+- **[doc-maintenance](skills/doc-maintenance/SKILL.md)**：编写、更新、审阅或定期清理项目文档与注释，保证只描述当前有效状态，清除临时阶段编号、已作废旧方案、代码术语堆砌与防御性套话。
+- **[app-acceptance](skills/app-acceptance/SKILL.md)**：从真实入口验收前端、后端与联调变更，核对页面交互、HTTP 响应、持久化状态与导出文件；缺少可靠入口时按项目事实建立可复用验收流程。
 
-用于需要 Agent 实际执行的任务，实施前确定必要结果、验证方法和证据来源，按用户要求完成修改、操作或研究。变更同步更新受影响的现行文档，交付时核对最终文件、程序行为和实际答复中的关键结论。
+## 独立与组合使用
 
-工程任务按需接入 [Matt Pocock 技能](skills/work-eval/references/matt-pocock.md)，用于故障诊断、规格与任务安排、实施及代码审查；结果核验按需采用 [pstack 方法](skills/work-eval/references/pstack.md)，驱动实际应用、维护可重复的验证入口、核对性能测量与变更影响。两组方法的结果都回到同一任务的验收，核对原要求、实际工件和证据。
+三项技能各自自包含，可按需单独安装。使用 `work-eval` 统筹完整任务时，文档改动交由 `doc-maintenance` 处理，已安装 `app-acceptance` 时前端、后端与联调验收直接复用其方法，结果统一回到原任务验收。
 
-简单任务直接执行与核验；需要跨轮推进时沿用计划、证据和下一动作。技能按当前任务的缺口选择，第三方技能使用实际已安装且可读取的版本。独立复核按明确要求或实际风险安排。
-
-### [doc-maintenance](skills/doc-maintenance/SKILL.md)
-
-用于编写说明、修订已有文档、只读审阅和集中整理。它从读者要完成的事情和实际使用条件出发，选择交付格式，核对内容依据、必要信息、标题与正文关系、段落用途及导航；集中整理时，再沿跨页阅读路径检查重复、遗漏和信息归属。
-
-获准修改时，按用途先选择验收动作，在实际接收的文件中核对最终内容、相关引用和适用的格式要求；要求核验计算结果时，从有效原始数据重新核算。只读审阅返回问题位置、上下文依据和对读者的影响。技能自带文档规则和处理方法，按适用范围补充项目明确提供的额外文档约束。
-
-### [app-acceptance](skills/app-acceptance/SKILL.md)
-
-用于前端、后端和联调业务验收，从有效要求和真实入口核对页面、HTTP、持久状态与实际文件。检查器变化或发现漏检时，用正常结果与已知坏例核对判断，区分业务失败和缺少必要观察。它复用项目验证文档、脚本和测试，也兼容已有项目验证技能。
-
-用户要求建立或完善项目验收流程，或缺少可靠入口且需重复验收时，按项目事实指导形成可执行流程；流程文档和执行器沿用项目归属。
-
-## 选择与协作
-
-三项技能均可独立使用。需要统筹完整任务时采用 `work-eval`，再按任务内容采用专项方法：
-
-- 文档任务由 `doc-maintenance` 处理内容、组织、表达、格式与阅读路径，`work-eval` 负责整体执行、验收、复核与恢复。
-- 前端、后端或联调任务中，`app-acceptance` 已安装且可读取时，`work-eval` 的业务验收分支直接采用它；未安装时沿既有方法完成验收。
-- 同一应用任务同时包含文档交付和功能验收时，分别采用文档维护与应用验收方法，结果汇入原任务。
-
-## 按问题查阅
+## 文档导航
 
 | 要做什么 | 阅读入口 |
 | --- | --- |
-| 安装、调用、更新、确认生效或退出 | [安装与更新](docs/安装与更新.md) · [调用技能](docs/安装与更新.md#调用技能) |
-| 选择工程方法、验证实际结果或恢复任务 | [工作流程](docs/工作流程.md) |
-| 验收前端、后端或联调变更 | [应用验收](skills/app-acceptance/SKILL.md) |
-| 查 Matt Pocock 工程技能的选择条件 | [Matt Pocock 接入规则](skills/work-eval/references/matt-pocock.md) |
-| 查应用验证、性能测量和变更影响的方法 | [pstack 验证与改进方法](skills/work-eval/references/pstack.md) |
-| 查方法依据、适用条件与验证结果 | [文档导航](docs/README.md) |
+| 安装、按任务默认启用、更新或退出 | [安装与更新](docs/安装与更新.md) |
+| 查看任务执行流程与方法选用条件 | [工作流程](docs/工作流程.md) |
+| 查看维护、发布清单与协议校验方式 | [维护说明](docs/维护说明.md) |
+| 浏览全部文档与研究依据 | [文档导航](docs/README.md) |
 
 ## 许可
 
-项目自有内容采用[MIT许可](LICENSE)。
+项目自有内容采用 [MIT 许可](LICENSE)。
